@@ -194,15 +194,24 @@ class GenerateCacheService extends Component
                                 $query->siteId($siteIds);
                             }
 
-                            $elements = $query->id($targetElementIds)
+                            // Fetch rows rather than elements, since populating nested entries without their owners results in extra queries per entry to find their field layouts.
+                            $rows = $query->id($targetElementIds)
                                 ->status(null)
                                 ->offset(null)
                                 ->limit(null)
+                                ->asArray()
                                 ->all();
 
-                            foreach ($elements as $element) {
-                                $this->generateData->addElement($element);
-                                $this->generateData->addElementTrackField($element, $plan->handle);
+                            foreach ($rows as $row) {
+                                $elementId = (int)$row['id'];
+                                $siteId = isset($row['siteId']) ? (int)$row['siteId'] : null;
+                                $this->generateData->addElementId($elementId, $siteId);
+
+                                $fieldLayoutId = (int)($row['fieldLayoutId'] ?? 0);
+                                $fieldLayout = $fieldLayoutId ? Craft::$app->getFields()->getLayoutById($fieldLayoutId) : null;
+                                if ($fieldLayout !== null) {
+                                    $this->generateData->addElementIdsTrackField([$elementId], $fieldLayout, $plan->handle, $siteId);
+                                }
                             }
                         }
                     }
