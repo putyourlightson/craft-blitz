@@ -212,7 +212,7 @@ class GenerateCacheService extends Component
                                 if ($row['fieldLayoutId'] !== null) {
                                     $fieldLayout = Craft::$app->getFields()->getLayoutById($row['fieldLayoutId']);
                                     if ($fieldLayout !== null) {
-                                        $this->generateData->addElementIdsTrackField([(int)$elementId], $fieldLayout, $plan->handle, $siteId);
+                                        $this->generateData->addElementIdsTrackField([$elementId], $fieldLayout, $plan->handle, $siteId);
                                     }
                                 }
                             }

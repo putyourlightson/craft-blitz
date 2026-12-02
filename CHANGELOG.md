@@ -2,6 +2,7 @@
 
 ## 5.16.1 - 2026-12-02
 
+- Improved cache generation performance for pages with eager-loaded Matrix entries ([#937](https://github.com/putyourlightson/craft-blitz/issues/937)).
 - Fixed a bug in which overlapping Blitz jobs could fail when multiple queue workers were running ([#936](https://github.com/putyourlightson/craft-blitz/issues/936)).
 - Removed batch numbers from cache generation job descriptions.
 
