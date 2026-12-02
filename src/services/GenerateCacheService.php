@@ -200,17 +200,20 @@ class GenerateCacheService extends Component
                                 ->offset(null)
                                 ->limit(null)
                                 ->asArray()
+                                // Keep `select` after `asArray` so PHPStan can resolve the element-query methods
+                                ->select(['elements.id', 'elements_sites.siteId', 'elements.fieldLayoutId'])
                                 ->all();
 
                             foreach ($rows as $row) {
-                                $elementId = (int)$row['id'];
-                                $siteId = isset($row['siteId']) ? (int)$row['siteId'] : null;
+                                $elementId = $row['id'];
+                                $siteId = $row['siteId'];
                                 $this->generateData->addElementId($elementId, $siteId);
 
-                                $fieldLayoutId = (int)($row['fieldLayoutId'] ?? 0);
-                                $fieldLayout = $fieldLayoutId ? Craft::$app->getFields()->getLayoutById($fieldLayoutId) : null;
-                                if ($fieldLayout !== null) {
-                                    $this->generateData->addElementIdsTrackField([$elementId], $fieldLayout, $plan->handle, $siteId);
+                                if ($row['fieldLayoutId'] !== null) {
+                                    $fieldLayout = Craft::$app->getFields()->getLayoutById($row['fieldLayoutId']);
+                                    if ($fieldLayout !== null) {
+                                        $this->generateData->addElementIdsTrackField([(int)$elementId], $fieldLayout, $plan->handle, $siteId);
+                                    }
                                 }
                             }
                         }
@@ -824,10 +827,12 @@ class GenerateCacheService extends Component
             }
         }
 
-        foreach ([
-            [ElementCacheRecord::tableName(), ['cacheId', 'elementId', 'siteId'], $elementRows],
-            [ElementFieldCacheRecord::tableName(), ['cacheId', 'elementId', 'siteId', 'fieldInstanceUid'], $fieldRows],
-        ] as [$table, $columns, $rows]) {
+        foreach (
+            [
+                [ElementCacheRecord::tableName(), ['cacheId', 'elementId', 'siteId'], $elementRows],
+                [ElementFieldCacheRecord::tableName(), ['cacheId', 'elementId', 'siteId', 'fieldInstanceUid'], $fieldRows],
+            ] as [$table, $columns, $rows]
+        ) {
             foreach (array_chunk($rows, Blitz::$plugin->settings->batchInsertSize) as $chunk) {
                 try {
                     Craft::$app->getDb()->createCommand()->batchInsert($table, $columns, $chunk)->execute();
