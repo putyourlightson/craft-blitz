@@ -108,8 +108,9 @@ class DriverQueueHelper
      * Keeps work pending until the callback succeeds so failures can be retried.
      *
      * @param callable(SiteUriModel[]): void $callback
+     * @return int|null The number of URLs processed, or null if another worker holds the driver lock.
      */
-    public static function process(string $driverId, string $driverMethod, callable $callback, ?int $limit = null): int
+    public static function process(string $driverId, string $driverMethod, callable $callback, ?int $limit = null): ?int
     {
         return self::withLock(substr(hash('sha256', $driverId . "\0" . $driverMethod), 0, 32), function() use ($driverId, $driverMethod, $callback, $limit) {
             $query = self::getPendingQuery($driverId, $driverMethod, true)
@@ -136,7 +137,7 @@ class DriverQueueHelper
             }
 
             return count($queueRows);
-        });
+        }, skipIfBusy: true);
     }
 
     /**
@@ -150,7 +151,7 @@ class DriverQueueHelper
     }
 
     /**
-     * Includes blocked and executing work so job descriptions reflect all outstanding URLs.
+     * Counts all outstanding URLs, including blocked and executing work.
      */
     public static function getPendingCount(string $driverId, string $driverMethod): int
     {
@@ -236,11 +237,14 @@ class DriverQueueHelper
     /**
      * Releases locks after failures so later jobs can retry.
      */
-    private static function withLock(string $name, callable $callback): mixed
+    private static function withLock(string $name, callable $callback, bool $skipIfBusy = false): mixed
     {
         $mutex = Craft::$app->getMutex();
         $lock = 'blitz-driver-queue-' . $name;
-        if (!$mutex->acquire($lock, Blitz::$plugin->settings->mutexTimeout)) {
+        if (!$mutex->acquire($lock, $skipIfBusy ? 0 : Blitz::$plugin->settings->mutexTimeout)) {
+            if ($skipIfBusy) {
+                return null;
+            }
             throw new RuntimeException('Unable to lock pending Blitz ' . $name . ' work.');
         }
         try {

@@ -61,13 +61,13 @@ class DriverJob extends BaseJob implements RetryableJobInterface
         );
         $priority = DriverQueueHelper::getPendingPriority($this->driverId, $this->driverMethod);
         if ($priority !== null) {
-            // Let prerequisite work run before retrying blocked URLs.
+            // Give the lock holder or prerequisite work time to finish before trying again.
             $nextJob = new self([
                 'driverId' => $this->driverId,
                 'driverMethod' => $this->driverMethod,
                 'description' => $this->description,
             ]);
-            QueueHelper::push($nextJob, $priority, $processedCount === 0 ? 1 : 0, $this->getTtr(), $queue);
+            QueueHelper::push($nextJob, $priority, $processedCount ? 0 : 1, $this->getTtr(), $queue);
         }
     }
 

@@ -1,5 +1,10 @@
 # Release Notes for Blitz
 
+## 5.16.1 - 2026-12-02
+
+- Fixed a bug in which overlapping Blitz jobs could fail when multiple queue workers were running ([#936](https://github.com/putyourlightson/craft-blitz/issues/936)).
+- Removed batch numbers from cache generation job descriptions.
+
 ## 5.16.0 - 2026-11-25
 
 > [!WARNING]

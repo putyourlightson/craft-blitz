@@ -13,7 +13,6 @@ use putyourlightson\blitz\helpers\CacheGeneratorHelper;
 use putyourlightson\blitz\helpers\CachePurgerHelper;
 use putyourlightson\blitz\helpers\DeployerHelper;
 use putyourlightson\blitz\helpers\DriverQueueHelper;
-use putyourlightson\blitz\jobs\DriverJob;
 use putyourlightson\blitz\jobs\GenerateCacheJob;
 use putyourlightson\blitz\jobs\PurgeSiteJob;
 use putyourlightson\blitz\migrations\Install;
@@ -112,6 +111,75 @@ test('Overlapping refreshes generate, purge and deploy each pending URL once', f
         ->and($this->purger->batches)->toBe([['work-a', 'work-b', 'work-c']])
         ->and((int)QueueSiteUriRecord::find()->count())->toBe(0);
 })->with([SettingsModel::REFRESH_MODE_CLEAR_AND_GENERATE, SettingsModel::REFRESH_MODE_EXPIRE_AND_GENERATE]);
+
+test('Overlapping generation reservations drain the remaining URLs', function(bool $reserveSameJob, bool $failLockHolder) {
+    $queue = $this->queue;
+    $competingQueue = new Queue(['channel' => $queue->channel]);
+    $attempts = [];
+    $errors = [];
+    foreach ([$queue, $competingQueue] as $worker) {
+        $worker->on(Queue::EVENT_BEFORE_EXEC, function($event) use (&$attempts) {
+            $attempts[] = [(string)$event->id, $event->attempt];
+        });
+        $worker->on(Queue::EVENT_AFTER_ERROR, function($event) use (&$errors) {
+            $errors[] = $event->error->getMessage();
+        });
+    }
+
+    $jobs = fn() => (new Query())->from($queue->tableName)->where(['channel' => $queue->channel]);
+    $this->generator->generateUris($this->uris);
+    $firstId = (string)$jobs()->select('id')->scalar();
+    if (!$reserveSameJob) {
+        $this->generator->generateUris([$this->uris[2]]);
+    }
+    $secondId = (string)$jobs()->select('id')->orderBy(['id' => SORT_DESC])->scalar();
+    expect($firstId === $secondId)->toBe($reserveSameJob);
+
+    $this->generator->onGenerate = function() use ($queue, $competingQueue, $jobs, $firstId, $secondId, $reserveSameJob, $failLockHolder, &$attempts, &$errors) {
+        $this->generator->onGenerate = null;
+        if ($reserveSameJob) {
+            // Expire the reservation while the original worker still holds the driver lock.
+            Db::update($queue->tableName, [
+                'timeUpdated' => time() - Blitz::$plugin->settings->queueJobTtr - 1,
+            ], ['id' => $firstId]);
+        }
+
+        expect($competingQueue->executeJob($secondId))->toBeTrue()
+            ->and($attempts)->toBe([[$firstId, 1], [$secondId, $reserveSameJob ? 2 : 1]])
+            ->and($errors)->toBe([])
+            ->and($jobs()->andWhere(['id' => $secondId])->exists())->toBeFalse();
+
+        $replacement = $jobs()->andWhere(['not in', 'id', [$firstId, $secondId]])->one();
+        expect($replacement)->not->toBeFalse()
+            ->and((int)$replacement['delay'])->toBeGreaterThan(0)
+            ->and($replacement['description'])->toBe('Generating Blitz cache')
+            ->and($this->generator->batches)->toBe([['work-a', 'work-b']]);
+
+        if ($failLockHolder) {
+            throw new RuntimeException('Generation failed after re-reservation');
+        }
+    };
+
+    $expectedErrors = $failLockHolder ? ['Generation failed after re-reservation'] : [];
+    expect($queue->executeJob($firstId))->toBeTrue()
+        ->and($errors)->toBe($expectedErrors)
+        ->and($jobs()->andWhere(['id' => $firstId])->exists())->toBeFalse()
+        ->and(array_map('intval', $jobs()->select('delay')->orderBy(['delay' => SORT_ASC])->column()))->toBe($failLockHolder ? [1] : [0, 1])
+        ->and(DriverQueueHelper::getPendingCount(CacheGeneratorHelper::DRIVER_ID, 'generateUrisWithProgress'))->toBe($failLockHolder ? 3 : 1);
+
+    // Make the delayed job eligible without sleeping.
+    Db::update($queue->tableName, ['timePushed' => 0], ['channel' => $queue->channel]);
+    ($this->drain)();
+    $expectedBatches = $failLockHolder ? [['work-a', 'work-b'], ['work-a', 'work-b'], ['work-c']] : [['work-a', 'work-b'], ['work-c']];
+    expect($errors)->toBe($expectedErrors)
+        ->and($this->generator->batches)->toBe($expectedBatches)
+        ->and($jobs()->exists())->toBeFalse()
+        ->and((int)QueueSiteUriRecord::find()->count())->toBe(0);
+})->with([
+    'distinct jobs' => [false, false],
+    'the same job reserved twice' => [true, false],
+    'the lock holder fails after re-reservation' => [true, true],
+]);
 
 test('Duplicate requests retain input order and promote their priority', function() {
     [$a, $b, $c] = $this->uris;
@@ -296,45 +364,46 @@ test('Generation requested during a running batch is generated again', function(
     expect($this->generator->batches)->toBe([['work-a'], ['work-a']]);
 });
 
-test('Generation descriptions match Craft’s batch wording', function(int $count, string $description) {
-    $uris = array_slice($this->uris, 0, $count);
-    DriverQueueHelper::add(CacheGeneratorHelper::DRIVER_ID, 'generateUrisWithProgress', array_merge($uris, $uris));
-
-    expect((new GenerateCacheJob())->getDescription())->toBe($description);
-})->with([
-    [0, 'Generating Blitz cache'],
-    [1, 'Generating Blitz cache'],
-    [2, 'Generating Blitz cache'],
-    [3, 'Generating Blitz cache (batch 1 of 2)'],
-]);
-
-test('Generation continuation descriptions refresh the remaining workload', function() {
+test('Generation continuations use the same description as the initial job', function(?string $customDescription, string $expectedDescription) {
     $descriptions = [];
     $this->queue->on(Queue::EVENT_AFTER_PUSH, function($event) use (&$descriptions) {
         $descriptions[] = (new Query())->select('description')->from($this->queue->tableName)->where(['id' => $event->id])->scalar();
     });
-    $this->generator->generateUris($this->uris);
+    if ($customDescription === null) {
+        $this->generator->generateUris($this->uris);
+    } else {
+        DriverQueueHelper::add(CacheGeneratorHelper::DRIVER_ID, 'generateUrisWithProgress', $this->uris);
+        $this->queue->push(new GenerateCacheJob(['description' => $customDescription]));
+    }
     ($this->drain)();
 
-    expect($descriptions)->toBe([
-        'Generating Blitz cache (batch 1 of 2)',
-        'Generating Blitz cache (batch 2 of 2)',
-    ]);
-});
-
-test('Single-batch purge and deployment jobs retain their normal descriptions', function(string $driverId, string $driverMethod, string $description) {
-    $job = new DriverJob(['driverId' => $driverId, 'driverMethod' => $driverMethod, 'description' => $description]);
-    [$a, $b] = $this->uris;
-    DriverQueueHelper::add($driverId, $driverMethod, [$a, $b, $a]);
-    expect($job->getDescription())->toBe($description);
+    expect($descriptions)->toBe([$expectedDescription, $expectedDescription]);
 })->with([
-    ['cachePurger', 'purgeUrisWithProgress', 'Purging Blitz cache'],
-    ['deployer', 'deployUrisWithProgress', 'Deploying files'],
+    'default description' => [null, 'Generating Blitz cache'],
+    'custom description' => ['Generating the site cache', 'Generating the site cache'],
 ]);
 
-test('Custom driver methods retain their configured descriptions', function() {
-    $job = new DriverJob(['driverId' => 'deployer', 'driverMethod' => 'customMethod', 'description' => 'Custom operation']);
-    expect($job->getDescription())->toBe('Custom operation');
+test('Purge and deployment helpers set their job descriptions', function(string $driverId, string $method, string $description) {
+    Blitz::$plugin->get($driverId)->$method($this->uris);
+
+    $storedDescription = (new Query())->select('description')->from($this->queue->tableName)
+        ->where(['channel' => $this->queue->channel])->scalar();
+    expect($storedDescription)->toBe($description);
+})->with([
+    ['cachePurger', 'purgeUris', 'Purging Blitz cache'],
+    ['deployer', 'deployUris', 'Deploying files'],
+]);
+
+test('Driver continuations retain custom descriptions', function() {
+    DriverQueueHelper::add(CacheGeneratorHelper::DRIVER_ID, 'generateUrisWithProgress', $this->uris);
+    BaseDriverHelper::addDriverJob($this->uris, DeployerHelper::DRIVER_ID, 'deployUrisWithProgress', 'Custom deployment');
+
+    // Generation is still pending, so the deployment job queues a delayed continuation.
+    expect($this->queue->executeJob())->toBeTrue();
+    $continuation = (new Query())->select(['description', 'delay'])->from($this->queue->tableName)
+        ->where(['channel' => $this->queue->channel])->one();
+    expect($continuation['description'])->toBe('Custom deployment')
+        ->and((int)$continuation['delay'])->toBe(1);
 });
 
 test('Custom components and methods share the queue without consuming each other’s work', function() {

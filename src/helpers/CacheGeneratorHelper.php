@@ -5,7 +5,6 @@
 
 namespace putyourlightson\blitz\helpers;
 
-use Craft;
 use craft\base\SavableComponent;
 use craft\events\RegisterComponentTypesEvent;
 use craft\helpers\Queue;
@@ -67,18 +66,14 @@ class CacheGeneratorHelper extends BaseDriverHelper
      */
     public static function addGeneratorJob(array $siteUris, int $priority = null): void
     {
-        $description = Craft::t('blitz', 'Generating Blitz cache');
         $priority = $priority ?? Blitz::$plugin->settings->driverJobPriority;
 
         if (!DriverQueueHelper::add(CacheGeneratorHelper::DRIVER_ID, 'generateUrisWithProgress', $siteUris, $priority)) {
             return;
         }
 
-        $job = new GenerateCacheJob([
-            'description' => $description,
-        ]);
         Queue::push(
-            job: $job,
+            job: new GenerateCacheJob(),
             priority: $priority,
             queue: Blitz::$plugin->queue,
         );
