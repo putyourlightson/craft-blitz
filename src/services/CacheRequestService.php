@@ -842,6 +842,11 @@ class CacheRequestService extends Component
             Blitz::$plugin->refreshCache->refresh();
         }
 
+        $cookieDirective = 'no-cache="Set-Cookie"';
+        if (stripos($cacheControlHeader, $cookieDirective) === false) {
+            $cacheControlHeader .= ($cacheControlHeader === '' ? '' : ', ') . $cookieDirective;
+        }
+
         $headers = $response->getHeaders();
         $headers->set(HeaderEnum::CACHE_CONTROL->value, $cacheControlHeader);
 
