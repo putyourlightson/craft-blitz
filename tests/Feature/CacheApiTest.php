@@ -7,6 +7,9 @@
 use markhuot\craftpest\http\requests\PostRequest;
 use putyourlightson\blitz\Blitz;
 use putyourlightson\blitz\controllers\CacheController;
+use putyourlightson\blitz\helpers\SiteUriHelper;
+use putyourlightson\blitz\models\SettingsModel;
+use putyourlightson\blitz\records\CacheRecord;
 use yii\base\Action;
 use yii\web\ForbiddenHttpException;
 
@@ -25,6 +28,33 @@ afterEach(function() {
     Craft::$app->set('request', $this->originalRequest);
     Blitz::$plugin->settings->apiKey = $this->originalApiKey;
 });
+
+test('Refreshing a page flushes its cache record when the URI is excluded', function(bool $excluded) {
+    $siteUri = createSiteUri(uri: 'refresh-page-' . bin2hex(random_bytes(6)));
+    $settings = Blitz::$plugin->settings;
+    $originalPatterns = $settings->excludedUriPatterns;
+    $originalRefreshMode = $settings->refreshMode;
+
+    try {
+        $settings->excludedUriPatterns = $excluded ? [['siteId' => $siteUri->siteId, 'uriPattern' => '^' . $siteUri->uri . '$']] : [];
+        $settings->refreshMode = SettingsModel::REFRESH_MODE_CLEAR;
+        Craft::$app->getDb()->createCommand()->insert(CacheRecord::tableName(), array_merge($siteUri->toArray(), [
+            'uriHash' => SiteUriHelper::getSiteUriHash($siteUri->siteId, $siteUri->uri),
+        ]))->execute();
+        Blitz::$plugin->cacheStorage->save('Cached content', $siteUri);
+        Craft::$app->getRequest()->setBodyParams($siteUri->toArray());
+
+        (new CacheController('cache', Blitz::$plugin))->actionRefreshPage();
+
+        expect(SiteUriHelper::getCacheIdsFromSiteUris([$siteUri]))->toHaveCount($excluded ? 0 : 1)
+            ->and(Blitz::$plugin->cacheStorage->get($siteUri))->toBeNull();
+    } finally {
+        $settings->excludedUriPatterns = $originalPatterns;
+        $settings->refreshMode = $originalRefreshMode;
+        CacheRecord::deleteAll($siteUri->toArray());
+        Blitz::$plugin->cacheStorage->deleteUris([$siteUri]);
+    }
+})->with([true, false]);
 
 test('Cache API authenticates valid keys and rejects invalid or malformed keys', function(array $query, array $body, array $headers, string $apiKey, bool $accepted) {
     $request = Craft::$app->getRequest();

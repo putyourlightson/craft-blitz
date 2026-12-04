@@ -222,7 +222,7 @@ class CacheController extends Controller
             'uri' => $uri,
         ]);
 
-        Blitz::$plugin->refreshCache->refreshSiteUris([$siteUri], [], true);
+        Blitz::$plugin->refreshCache->refreshSiteUris([$siteUri], forceClear: true);
 
         return $this->getSuccessResponse('Cached page successfully refreshed.');
     }

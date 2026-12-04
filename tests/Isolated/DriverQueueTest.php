@@ -2,25 +2,35 @@
 
 use craft\db\Connection;
 use craft\db\Query;
+use craft\events\CancelableEvent;
 use craft\helpers\Db;
+use craft\helpers\FileHelper;
 use craft\queue\Queue;
 use putyourlightson\blitz\Blitz;
+use putyourlightson\blitz\console\controllers\CacheController;
 use putyourlightson\blitz\drivers\deployers\BaseDeployer;
+use putyourlightson\blitz\drivers\deployers\GitDeployer;
 use putyourlightson\blitz\drivers\generators\BaseCacheGenerator;
 use putyourlightson\blitz\drivers\purgers\BaseCachePurger;
+use putyourlightson\blitz\drivers\storage\DummyStorage;
+use putyourlightson\blitz\drivers\storage\FileStorage;
 use putyourlightson\blitz\helpers\BaseDriverHelper;
 use putyourlightson\blitz\helpers\CacheGeneratorHelper;
 use putyourlightson\blitz\helpers\CachePurgerHelper;
 use putyourlightson\blitz\helpers\DeployerHelper;
 use putyourlightson\blitz\helpers\DriverQueueHelper;
+use putyourlightson\blitz\helpers\SiteUriHelper;
 use putyourlightson\blitz\jobs\GenerateCacheJob;
 use putyourlightson\blitz\jobs\PurgeSiteJob;
 use putyourlightson\blitz\migrations\Install;
 use putyourlightson\blitz\migrations\m261118_120000_add_driverqueue_table;
 use putyourlightson\blitz\models\SettingsModel;
 use putyourlightson\blitz\models\SiteUriModel;
+use putyourlightson\blitz\records\CacheRecord;
 use putyourlightson\blitz\records\DriverQueueRecord;
 use putyourlightson\blitz\records\QueueSiteUriRecord;
+use putyourlightson\blitz\services\ClearCacheService;
+use putyourlightson\blitz\services\FlushCacheService;
 
 uses()->group('all');
 
@@ -31,7 +41,7 @@ beforeEach(function() {
     $this->queue = new Queue(['channel' => 'blitz-work-' . bin2hex(random_bytes(6))]);
     Blitz::$plugin->queue = $this->queue;
     $this->components = [];
-    foreach (['cacheGenerator', 'deployer', 'cachePurger'] as $id) {
+    foreach (['cacheGenerator', 'deployer', 'cachePurger', 'cacheStorage', 'flushCache'] as $id) {
         $this->components[$id] = Blitz::$plugin->get($id);
     }
     $this->generator = new class() extends BaseCacheGenerator {
@@ -491,6 +501,107 @@ test('Releasing a driver ignores its name in another job’s description', funct
     ($this->drain)();
 
     expect($this->purger->batches)->toBe([['work-a']]);
+});
+
+test('A second full refresh merges overlapping work and retains URLs missing from its plan', function(string $interface) {
+    $plugin = Blitz::$plugin;
+    [$queuedOnly, $custom, $excluded] = $this->uris;
+    $plugin->settings->customSiteUris = [$custom->toArray()];
+    $plugin->settings->excludedUriPatterns = [['siteId' => $excluded->siteId, 'uriPattern' => '^' . $excluded->uri . '$']];
+    $plugin->set('cacheStorage', new DummyStorage());
+    Craft::$app->getDb()->createCommand()->insert(CacheRecord::tableName(), array_merge($excluded->toArray(), [
+        'uriHash' => SiteUriHelper::getSiteUriHash($excluded->siteId, $excluded->uri),
+    ]))->execute();
+
+    // Limit the full flush to the fixture because the queue test runs inside a transaction.
+    $flush = Mockery::mock(FlushCacheService::class)->makePartial();
+    $flush->shouldReceive('flushAll')->with(true)->twice()->andReturnUsing(fn() => CacheRecord::deleteAll($excluded->toArray()));
+    $plugin->set('flushCache', $flush);
+    $controller = Mockery::mock(CacheController::class . '[stdout,stderr]', ['cache', $plugin]);
+    $controller->shouldReceive('stdout')->andReturn(0);
+    $controller->shouldReceive('stderr')->andReturn(0);
+    $controller->queue = true;
+    $refresh = $interface === 'console' ? $controller->actionRefresh(...) : $plugin->refreshCache->refreshAll(...);
+
+    $refresh();
+    expect(SiteUriHelper::getCacheIdsFromSiteUris([$excluded]))->toBeEmpty();
+
+    $this->generator->generateUris([$queuedOnly]);
+    $this->purger->purgeUris([$queuedOnly]);
+    $refresh();
+    ($this->drain)();
+
+    $generated = array_count_values(array_merge(...$this->generator->batches));
+    $deployed = array_count_values(array_merge(...$this->deployer->batches));
+    $purged = array_count_values(array_merge(...$this->purger->batches));
+    expect($generated[$custom->uri] ?? 0)->toBe(1)
+        ->and($generated[$queuedOnly->uri] ?? 0)->toBe(1)
+        ->and($generated[$excluded->uri] ?? 0)->toBe(0)
+        ->and($deployed[$excluded->uri] ?? 0)->toBe(1)
+        ->and($purged[$queuedOnly->uri] ?? 0)->toBe(1);
+})->with(['service', 'console']);
+
+test('A Git worker running during a full refresh keeps files with a temporary cache miss', function() {
+    $plugin = Blitz::$plugin;
+    $site = Craft::$app->getSites()->getPrimarySite();
+    $prefix = 'blitz-git-overlap-' . bin2hex(random_bytes(6));
+    $folder = sys_get_temp_dir() . '/' . $prefix;
+    $repositoryPath = $folder . '/repository';
+    $live = new SiteUriModel(['siteId' => $site->id, 'uri' => $prefix . '-live.txt']);
+    $excluded = new SiteUriModel(['siteId' => $site->id, 'uri' => $prefix . '-excluded.txt']);
+    $liveFile = $repositoryPath . '/' . $live->uri;
+    $excludedFile = $repositoryPath . '/' . $excluded->uri;
+    $storage = new FileStorage(['folderPath' => $folder . '/cache']);
+    $deployer = new GitDeployer([
+        'gitRepositories' => [
+            $site->uid => ['repositoryPath' => $repositoryPath, 'branch' => '', 'remote' => ''],
+        ],
+    ]);
+    $deployer->on(GitDeployer::EVENT_BEFORE_COMMIT, function(CancelableEvent $event) {
+        $event->isValid = false;
+    });
+
+    // Execute the older deployment right after the new refresh clears the cache.
+    $runQueuedDeployment = function() use ($storage, $live, $liveFile) {
+        expect($storage->get($live))->toBeNull()
+            ->and($this->queue->executeJob())->toBeTrue()
+            ->and(file_get_contents($liveFile))->toBe('Existing live page');
+    };
+
+    try {
+        $plugin->set('cacheStorage', $storage);
+        $plugin->set('deployer', $deployer);
+        $plugin->settings->customSiteUris = [$live->toArray(), $excluded->toArray()];
+        $plugin->settings->excludedUriPatterns = [['siteId' => $site->id, 'uriPattern' => '^' . preg_quote($excluded->uri) . '$']];
+        FileHelper::writeToFile($liveFile, 'Existing live page');
+        FileHelper::writeToFile($excludedFile, 'Previously deployed excluded page');
+        $storage->save('Existing live page', $live);
+        $deployer->deployUris([$live]);
+
+        // Avoid resetting the shared cache tables inside the test transaction.
+        $flush = Mockery::mock(FlushCacheService::class)->makePartial();
+        $flush->shouldReceive('flushAll')->with(true)->once();
+        $plugin->set('flushCache', $flush);
+        $plugin->clearCache->on(ClearCacheService::EVENT_AFTER_CLEAR_ALL_CACHE, $runQueuedDeployment);
+        $plugin->refreshCache->refreshAll();
+        ($this->drain)();
+
+        expect(file_get_contents($liveFile))->toBe('Existing live page')
+            ->and(is_file($excludedFile))->toBeFalse();
+    } finally {
+        $plugin->clearCache->off(ClearCacheService::EVENT_AFTER_CLEAR_ALL_CACHE, $runQueuedDeployment);
+        FileHelper::removeDirectory($folder);
+    }
+});
+
+test('Releasing deployer jobs cancels explicit Git deletions', function() {
+    DeployerHelper::addDeployerJob([$this->uris[0]], 'deleteUrisWithProgress');
+    expect(DriverQueueHelper::getPendingCount(DeployerHelper::DRIVER_ID, 'deleteUrisWithProgress'))->toBe(1);
+
+    DeployerHelper::releaseDeployerJobs();
+    ($this->drain)();
+
+    expect(DriverQueueHelper::getPendingCount(DeployerHelper::DRIVER_ID, 'deleteUrisWithProgress'))->toBe(0);
 });
 
 test('Releasing site purges preserves other channels, running jobs and misleading descriptions', function() {

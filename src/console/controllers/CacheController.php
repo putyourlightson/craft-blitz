@@ -8,6 +8,7 @@ namespace putyourlightson\blitz\console\controllers;
 use Craft;
 use craft\helpers\Console;
 use putyourlightson\blitz\Blitz;
+use putyourlightson\blitz\helpers\DeployerHelper;
 use putyourlightson\blitz\helpers\DiagnosticsHelper;
 use putyourlightson\blitz\helpers\SiteUriHelper;
 use putyourlightson\blitz\models\SiteUriModel;
@@ -328,7 +329,7 @@ class CacheController extends Controller
             return ExitCode::OK;
         }
 
-        $this->deploy(SiteUriHelper::getAllSiteUris());
+        $this->deploy(SiteUriHelper::getAllSiteUrisWithCustomSiteUris());
 
         return ExitCode::OK;
     }
@@ -338,20 +339,18 @@ class CacheController extends Controller
      */
     public function actionRefresh(): int
     {
+        $refreshCache = Blitz::$plugin->refreshCache;
+        $clearOnRefresh = Blitz::$plugin->settings->shouldClearOnRefresh();
         $generateOnRefresh = Blitz::$plugin->settings->shouldGenerateOnRefresh();
+        [$siteUris, $excludedSiteUris] = $refreshCache->getFullRefreshSiteUris($clearOnRefresh, $generateOnRefresh);
 
-        // Get site URIs to generate before flushing the cache
-        if ($generateOnRefresh) {
-            $siteUris = SiteUriHelper::getAllSiteUrisWithCustomSiteUris();
-        }
-
-        if (Blitz::$plugin->settings->shouldClearOnRefresh()) {
-            // Release jobs, since we’re anyway clearing the cache.
-            Blitz::$plugin->refreshCache->releaseJobs();
-
+        if ($clearOnRefresh) {
             $this->clearCache();
-            $this->flushCache(null, true);
+            // Some purgers use the cache records to find URLs to purge, including URLs for deleted pages.
             $this->purgeCache();
+            $this->flushCache(afterClear: true);
+        } elseif ($excludedSiteUris !== []) {
+            $this->clearCache($excludedSiteUris);
         }
 
         if (Blitz::$plugin->settings->shouldExpireOnRefresh()) {
@@ -360,11 +359,17 @@ class CacheController extends Controller
 
         if ($generateOnRefresh) {
             $this->generateCache($siteUris);
-            $this->deploy($siteUris);
+            $this->deploy($siteUris, $excludedSiteUris);
         }
 
         if (Blitz::$plugin->settings->shouldPurgeAfterRefresh()) {
             $this->purgeCache();
+        } elseif (!$clearOnRefresh && $excludedSiteUris !== []) {
+            $this->purgeCache($excludedSiteUris);
+        }
+
+        if (!$clearOnRefresh && $excludedSiteUris !== []) {
+            $this->flushCache($excludedSiteUris);
         }
 
         return ExitCode::OK;
@@ -423,24 +428,29 @@ class CacheController extends Controller
 
         // Get site URIs to generate before flushing the cache
         $siteUris = SiteUriHelper::getSiteUrisForSiteWithCustomSiteUris($siteId);
+        [$refreshableSiteUris, $excludedSiteUris] = Blitz::$plugin->refreshCache->getRefreshableAndExcludedSiteUris($siteUris);
 
         if (Blitz::$plugin->settings->shouldClearOnRefresh()) {
             $this->clearCache($siteUris);
-            $this->flushCache($siteUris, true);
             $this->purgeCache($siteUris);
+            $this->flushCache($siteUris);
+        } elseif ($excludedSiteUris !== []) {
+            $this->clearCache($excludedSiteUris);
+            $this->purgeCache($excludedSiteUris);
+            $this->flushCache($excludedSiteUris);
         }
 
-        if (Blitz::$plugin->settings->shouldExpireOnRefresh()) {
-            $this->expireCache($siteUris);
+        if ($refreshableSiteUris !== [] && Blitz::$plugin->settings->shouldExpireOnRefresh()) {
+            $this->expireCache($refreshableSiteUris);
         }
 
         if (Blitz::$plugin->settings->shouldGenerateOnRefresh()) {
-            $this->generateCache($siteUris);
-            $this->deploy($siteUris);
+            $this->generateCache($refreshableSiteUris);
+            $this->deploy($refreshableSiteUris, $excludedSiteUris);
         }
 
-        if (Blitz::$plugin->settings->shouldPurgeAfterRefresh()) {
-            $this->purgeCache($siteUris);
+        if ($refreshableSiteUris !== [] && Blitz::$plugin->settings->shouldPurgeAfterRefresh()) {
+            $this->purgeCache($refreshableSiteUris);
         }
 
         if (!$this->queue) {
@@ -577,10 +587,13 @@ class CacheController extends Controller
 
         if ($siteUris !== null) {
             Console::startProgress(0, count($siteUris), '', 0.8);
-            Blitz::$plugin->cachePurger->purgeUris($siteUris, [$this, 'setProgressHandler'], false);
-            Console::endProgress();
+            try {
+                Blitz::$plugin->cachePurger->purgeUris($siteUris, [$this, 'setProgressHandler'], queue: false);
+            } finally {
+                Console::endProgress();
+            }
         } else {
-            Blitz::$plugin->cachePurger->purgeAll([$this, 'setProgressHandler'], false);
+            Blitz::$plugin->cachePurger->purgeAll([$this, 'setProgressHandler'], queue: false);
         }
 
         $this->output('Purging complete.');
@@ -623,8 +636,9 @@ class CacheController extends Controller
 
     /**
      * @param SiteUriModel[] $siteUris
+     * @param SiteUriModel[] $excludedSiteUris
      */
-    private function deploy(array $siteUris): void
+    private function deploy(array $siteUris, array $excludedSiteUris = []): void
     {
         if (Blitz::$plugin->deployer->isDummy) {
             $this->stdout(Craft::t('blitz', 'Deploying is disabled.') . PHP_EOL, BaseConsole::FG_GREEN);
@@ -632,10 +646,8 @@ class CacheController extends Controller
             return;
         }
 
-        $siteUris = array_merge($siteUris, Blitz::$plugin->settings->getCustomSiteUris());
-
         if ($this->queue) {
-            Blitz::$plugin->deployer->deployUris($siteUris, [$this, 'setProgressHandler']);
+            DeployerHelper::deployRefreshUris($siteUris, $excludedSiteUris, [$this, 'setProgressHandler']);
             $this->output('Blitz cache queued for deploying.');
 
             return;
@@ -643,8 +655,8 @@ class CacheController extends Controller
 
         $this->stdout(Craft::t('blitz', 'Deploying pages...') . PHP_EOL, BaseConsole::FG_YELLOW);
 
-        Console::startProgress(0, count($siteUris), '', 0.8);
-        Blitz::$plugin->deployer->deployUris($siteUris, [$this, 'setProgressHandler'], false);
+        Console::startProgress(0, count($siteUris) + count($excludedSiteUris), '', 0.8);
+        DeployerHelper::deployRefreshUris($siteUris, $excludedSiteUris, [$this, 'setProgressHandler'], queue: false);
         Console::endProgress();
 
         $this->output('Deploying complete.');

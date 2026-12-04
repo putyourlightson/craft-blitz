@@ -17,6 +17,7 @@ use GitElephant\Repository;
 use putyourlightson\blitz\Blitz;
 use putyourlightson\blitz\helpers\FilePathHelper;
 use putyourlightson\blitz\helpers\SiteUriHelper;
+use putyourlightson\blitz\models\SiteUriModel;
 use Symfony\Component\Process\Process;
 use yii\base\ErrorException;
 use yii\base\Event;
@@ -102,6 +103,29 @@ class GitDeployer extends BaseDeployer
      */
     public function deployUrisWithProgress(array $siteUris, callable $setProgressHandler = null): void
     {
+        $this->deployFiles($siteUris, $setProgressHandler, delete: false);
+    }
+
+    /**
+     * Removes deployed files for URIs that were explicitly retired.
+     *
+     * @param SiteUriModel[] $siteUris
+     */
+    public function deleteUris(array $siteUris, ?callable $setProgressHandler = null, bool $queue = true): void
+    {
+        $this->runDeployment($siteUris, 'deleteUrisWithProgress', $setProgressHandler, $queue);
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function deleteUrisWithProgress(array $siteUris, ?callable $setProgressHandler = null): void
+    {
+        $this->deployFiles($siteUris, $setProgressHandler, delete: true);
+    }
+
+    private function deployFiles(array $siteUris, ?callable $setProgressHandler, bool $delete): void
+    {
         $count = 0;
         $total = 0;
         $label = 'Deploying {count} of {total} files';
@@ -150,7 +174,15 @@ class GitDeployer extends BaseDeployer
                     continue;
                 }
 
-                $this->updateFile($filePath, Blitz::$plugin->cacheStorage->get($siteUri));
+                $value = Blitz::$plugin->cacheStorage->get($siteUri);
+                if ($delete) {
+                    // The URI may have been cached again since the deletion was queued.
+                    if ($value === null && file_exists($filePath)) {
+                        FileHelper::unlink($filePath);
+                    }
+                } elseif ($value !== null) {
+                    $this->updateFile($filePath, $value);
+                }
             }
 
             if (is_callable($setProgressHandler)) {
@@ -342,18 +374,10 @@ class GitDeployer extends BaseDeployer
     }
 
     /**
-     * Updates a file by saving the value or deleting the file if empty.
+     * Updates a file with its cached value.
      */
-    private function updateFile(string $filePath, ?string $value): void
+    private function updateFile(string $filePath, string $value): void
     {
-        if (empty($value)) {
-            if (file_exists($filePath)) {
-                FileHelper::unlink($filePath);
-            }
-
-            return;
-        }
-
         try {
             FileHelper::writeToFile($filePath, $value);
         } catch (ErrorException|InvalidArgumentException $exception) {

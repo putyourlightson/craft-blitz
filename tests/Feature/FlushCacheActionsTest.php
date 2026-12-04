@@ -6,8 +6,12 @@
 
 use putyourlightson\blitz\Blitz;
 use putyourlightson\blitz\console\controllers\CacheController;
+use putyourlightson\blitz\drivers\purgers\DummyPurger;
 use putyourlightson\blitz\helpers\SiteUriHelper;
+use putyourlightson\blitz\jobs\RefreshCacheJob;
 use putyourlightson\blitz\mcp\CacheTools;
+use putyourlightson\blitz\models\RefreshDataModel;
+use putyourlightson\blitz\models\SettingsModel;
 use putyourlightson\blitz\records\CacheRecord;
 use yii\console\ExitCode;
 
@@ -80,3 +84,112 @@ test('Console scoped flush rejects missing or invalid arguments without flushing
     ['actionFlushUrls', []],
     ['actionFlushTagged', []],
 ]);
+
+test('Expire refresh clears, purges and flushes excluded pages while expiring cacheable pages', function(string $path, bool $purgeAll = false) {
+    $plugin = Blitz::$plugin;
+    $settings = $plugin->settings;
+    $originalSettings = $settings->getAttributes();
+    $originalPurger = $plugin->cachePurger;
+    $transaction = Craft::$app->getDb()->beginTransaction();
+    $site = Craft::$app->getSites()->getPrimarySite();
+    $prefix = 'excluded-refresh-' . bin2hex(random_bytes(6));
+    $excluded = createSiteUri($site->id, $prefix . '/excluded');
+    $cacheable = createSiteUri($site->id, $prefix . '/cacheable');
+    $siteUris = [$excluded, $cacheable];
+
+    try {
+        $settings->cachingEnabled = true;
+        $settings->refreshMode = SettingsModel::REFRESH_MODE_EXPIRE;
+        $settings->excludedUriPatterns = [['siteId' => $site->id, 'uriPattern' => '^' . $excluded->uri . '$']];
+
+        $purger = Mockery::mock(DummyPurger::class)->makePartial();
+        $purger->isDummy = false;
+        $purger->shouldReceive('shouldPurgeAfterRefresh')->andReturn($purgeAll);
+        if ($purgeAll) {
+            $purger->shouldReceive('purgeUris')->never();
+            $purger->shouldReceive('purgeAll')->once()->andReturnUsing(function() use ($excluded, $plugin) {
+                expect(SiteUriHelper::getCacheIdsFromSiteUris([$excluded]))->toHaveCount(1)
+                    ->and($plugin->cacheStorage->get($excluded))->toBeNull();
+            });
+        } else {
+            $purger->shouldReceive('purgeAll')->never();
+            $purger->shouldReceive('purgeUris')->once()->withArgs(fn(array $uris) =>
+                count($uris) === 1 && $uris[0]->toArray() === $excluded->toArray()
+            );
+        }
+        $plugin->set('cachePurger', $purger);
+
+        foreach ($siteUris as $siteUri) {
+            Craft::$app->getDb()->createCommand()->insert(CacheRecord::tableName(), array_merge($siteUri->toArray(), [
+                'uriHash' => SiteUriHelper::getSiteUriHash($siteUri->siteId, $siteUri->uri),
+            ]))->execute();
+            $plugin->cacheStorage->save('Cached content', $siteUri);
+        }
+
+        $refreshData = new RefreshDataModel();
+        $refreshData->addCacheIds(SiteUriHelper::getCacheIdsFromSiteUris($siteUris));
+        $this->controller->queue = true;
+        match ($path) {
+            'URLs' => $plugin->refreshCache->refreshCachedUrls([$excluded->getUrl(), $cacheable->getUrl()]),
+            'site' => $plugin->refreshCache->refreshSite($site->id),
+            'all' => $plugin->refreshCache->refreshAll(),
+            'console site' => $this->controller->actionRefreshSite($site->id),
+            'console all' => $this->controller->actionRefresh(),
+            'job' => (new RefreshCacheJob(['data' => $refreshData->data]))->execute($plugin->queue),
+        };
+
+        expect(SiteUriHelper::getCacheIdsFromSiteUris([$excluded]))->toBeEmpty()
+            ->and($plugin->cacheStorage->get($excluded))->toBeNull()
+            ->and($plugin->cacheStorage->get($cacheable))->toBe('Cached content')
+            ->and(CacheRecord::find()->where($cacheable->toArray())->one()?->expiryDate)->not->toBeNull();
+    } finally {
+        $plugin->cacheStorage->deleteUris($siteUris);
+        $transaction->rollBack();
+        $plugin->set('cachePurger', $originalPurger);
+        $settings->setAttributes($originalSettings, safeOnly: false);
+    }
+})->with(['URLs', 'site', 'all', 'console site', 'console all', 'job', ['all', true], ['console all', true]]);
+
+test('Console site refresh can retry a purge that throws for an excluded cached URL', function(int $refreshMode) {
+    $plugin = Blitz::$plugin;
+    $settings = $plugin->settings;
+    $originalSettings = $settings->getAttributes();
+    $originalPurger = $plugin->cachePurger;
+    $site = Craft::$app->getSites()->getPrimarySite();
+    $siteUri = createSiteUri($site->id, 'retry-refresh-' . bin2hex(random_bytes(6)));
+
+    try {
+        $settings->cachingEnabled = true;
+        $settings->refreshMode = $refreshMode;
+        $settings->excludedUriPatterns = [['siteId' => $site->id, 'uriPattern' => '^' . $siteUri->uri . '$']];
+        Craft::$app->getDb()->createCommand()->insert(CacheRecord::tableName(), array_merge($siteUri->toArray(), [
+            'uriHash' => SiteUriHelper::getSiteUriHash($siteUri->siteId, $siteUri->uri),
+        ]))->execute();
+        $plugin->cacheStorage->save('Cached content', $siteUri);
+
+        $purger = Mockery::mock(DummyPurger::class)->makePartial();
+        $purger->isDummy = false;
+        $purger->shouldReceive('shouldPurgeAfterRefresh')->andReturn(false);
+        $purgeAttempts = 0;
+        $purger->shouldReceive('purgeUris')->twice()->andReturnUsing(function(array $siteUris) use ($siteUri, &$purgeAttempts) {
+            expect(SiteUriHelper::getUrlsFromSiteUris($siteUris))->toContain($siteUri->getUrl());
+            if (++$purgeAttempts === 1) {
+                throw new RuntimeException('Purge failed');
+            }
+        });
+        $plugin->set('cachePurger', $purger);
+        $this->controller->queue = true;
+
+        expect(fn() => $this->controller->actionRefreshSite($site->id))->toThrow(RuntimeException::class, 'Purge failed')
+            ->and(SiteUriHelper::getCacheIdsFromSiteUris([$siteUri]))->toHaveCount(1)
+            ->and($plugin->cacheStorage->get($siteUri))->toBeNull();
+
+        expect($this->controller->actionRefreshSite($site->id))->toBe(ExitCode::OK)
+            ->and(SiteUriHelper::getCacheIdsFromSiteUris([$siteUri]))->toBeEmpty();
+    } finally {
+        CacheRecord::deleteAll($siteUri->toArray());
+        $plugin->cacheStorage->deleteUris([$siteUri]);
+        $plugin->set('cachePurger', $originalPurger);
+        $settings->setAttributes($originalSettings, safeOnly: false);
+    }
+})->with([SettingsModel::REFRESH_MODE_CLEAR, SettingsModel::REFRESH_MODE_EXPIRE]);

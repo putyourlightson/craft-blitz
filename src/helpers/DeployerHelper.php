@@ -74,6 +74,29 @@ class DeployerHelper extends BaseDriverHelper
     }
 
     /**
+     * Deploys refreshed URIs and explicitly removes excluded URIs from Git.
+     *
+     * @param SiteUriModel[] $siteUris
+     * @param SiteUriModel[] $excludedSiteUris
+     */
+    public static function deployRefreshUris(array $siteUris, array $excludedSiteUris, ?callable $setProgressHandler = null, bool $queue = true): void
+    {
+        $deployer = Blitz::$plugin->deployer;
+        if (!$deployer instanceof GitDeployer) {
+            $deployer->deployUris(array_merge($siteUris, $excludedSiteUris), $setProgressHandler, $queue);
+
+            return;
+        }
+
+        if ($siteUris !== []) {
+            $deployer->deployUris($siteUris, $setProgressHandler, $queue);
+        }
+        if ($excludedSiteUris !== []) {
+            $deployer->deleteUris($excludedSiteUris, $setProgressHandler, $queue);
+        }
+    }
+
+    /**
      * Releases deployer jobs from the queue.
      */
     public static function releaseDeployerJobs(): void

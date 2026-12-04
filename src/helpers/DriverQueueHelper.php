@@ -112,7 +112,10 @@ class DriverQueueHelper
      */
     public static function process(string $driverId, string $driverMethod, callable $callback, ?int $limit = null): ?int
     {
-        return self::withLock(substr(hash('sha256', $driverId . "\0" . $driverMethod), 0, 32), function() use ($driverId, $driverMethod, $callback, $limit) {
+        // Git writes and deletions must not modify the same repository concurrently.
+        $lockMethod = $driverId === DeployerHelper::DRIVER_ID && $driverMethod === 'deleteUrisWithProgress' ? 'deployUrisWithProgress' : $driverMethod;
+
+        return self::withLock(substr(hash('sha256', $driverId . "\0" . $lockMethod), 0, 32), function() use ($driverId, $driverMethod, $callback, $limit) {
             $query = self::getPendingQuery($driverId, $driverMethod, true)
                 ->select(['work.id', 'work.siteUriId', 'work.revision', 'uri.siteId', 'uri.uri'])
                 ->innerJoin(['uri' => QueueSiteUriRecord::tableName()], '[[uri.id]] = [[work.siteUriId]]')
@@ -188,10 +191,11 @@ class DriverQueueHelper
         }
 
         $dependencies = match ([$driverId, $driverMethod]) {
-            [DeployerHelper::DRIVER_ID, 'deployUrisWithProgress'] => [CacheGeneratorHelper::DRIVER_ID => 'generateUrisWithProgress'],
+            [DeployerHelper::DRIVER_ID, 'deployUrisWithProgress'],
+            [DeployerHelper::DRIVER_ID, 'deleteUrisWithProgress'] => [CacheGeneratorHelper::DRIVER_ID => 'generateUrisWithProgress'],
             [CachePurgerHelper::DRIVER_ID, 'purgeUrisWithProgress'] => Blitz::$plugin->settings->shouldClearOnRefresh() ? [] : [
                 CacheGeneratorHelper::DRIVER_ID => 'generateUrisWithProgress',
-                DeployerHelper::DRIVER_ID => 'deployUrisWithProgress',
+                DeployerHelper::DRIVER_ID => ['deployUrisWithProgress', 'deleteUrisWithProgress'],
             ],
             default => [],
         };

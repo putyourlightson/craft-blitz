@@ -12,6 +12,7 @@ use craft\base\ElementInterface;
 use craft\elements\Asset;
 use craft\elements\Entry;
 use craft\elements\GlobalSet;
+use craft\helpers\ArrayHelper;
 use craft\helpers\Db;
 use craft\helpers\ElementHelper;
 use craft\helpers\Queue;
@@ -30,6 +31,7 @@ use putyourlightson\blitz\helpers\SiteUriHelper;
 use putyourlightson\blitz\jobs\RefreshCacheJob;
 use putyourlightson\blitz\models\RefreshDataModel;
 use putyourlightson\blitz\models\SiteUriModel;
+use putyourlightson\blitz\records\CacheRecord;
 use putyourlightson\blitz\records\ElementExpiryDateRecord;
 use putyourlightson\blitz\records\SsiIncludeCacheRecord;
 use yii\db\ActiveQuery;
@@ -414,29 +416,41 @@ class RefreshCacheService extends Component
             return;
         }
 
-        $siteUris = $event->siteUris;
-        $purgeableSiteUris = array_merge($siteUris, $purgeSiteUris);
+        $siteUris = array_values($event->siteUris);
+        [$refreshableSiteUris, $excludedSiteUris] = $this->getRefreshableAndExcludedSiteUris($siteUris);
+        $clearOnRefresh = Blitz::$plugin->settings->shouldClearOnRefresh($forceClear);
+        $purgeableSiteUris = array_merge($clearOnRefresh ? $siteUris : $refreshableSiteUris, $purgeSiteUris);
 
         // If SSI is enabled, merge site URIs from SSI includes into purgeable site URIs.
         if (Blitz::$plugin->settings->ssiEnabled) {
             array_push($purgeableSiteUris, ...$this->getSsiIncludeSiteUris($siteUris));
         }
 
-        if (Blitz::$plugin->settings->shouldClearOnRefresh($forceClear)) {
+        if ($clearOnRefresh) {
             Blitz::$plugin->clearCache->clearUris($siteUris);
             Blitz::$plugin->cachePurger->purgeUris($purgeableSiteUris);
+        } elseif ($excludedSiteUris !== []) {
+            Blitz::$plugin->clearCache->clearUris($excludedSiteUris);
+            Blitz::$plugin->cachePurger->purgeUris($excludedSiteUris);
         }
 
-        if (Blitz::$plugin->settings->shouldExpireOnRefresh($forceClear, $forceGenerate)) {
-            Blitz::$plugin->expireCache->expireUris($siteUris);
+        if ($refreshableSiteUris !== [] && Blitz::$plugin->settings->shouldExpireOnRefresh($forceClear, $forceGenerate)) {
+            Blitz::$plugin->expireCache->expireUris($refreshableSiteUris);
         }
 
-        if (Blitz::$plugin->settings->shouldGenerateOnRefresh($forceGenerate)) {
-            Blitz::$plugin->cacheGenerator->generateUris($siteUris);
-            Blitz::$plugin->deployer->deployUris($siteUris);
+        if ($siteUris !== [] && Blitz::$plugin->settings->shouldGenerateOnRefresh($forceGenerate)) {
+            if ($refreshableSiteUris !== []) {
+                Blitz::$plugin->cacheGenerator->generateUris($refreshableSiteUris);
+            }
+
+            DeployerHelper::deployRefreshUris($refreshableSiteUris, $excludedSiteUris);
         }
 
-        if (Blitz::$plugin->settings->shouldPurgeAfterRefresh($forceClear)) {
+        if ($excludedSiteUris !== []) {
+            Blitz::$plugin->flushCache->flushUris($excludedSiteUris);
+        }
+
+        if ($purgeableSiteUris !== [] && Blitz::$plugin->settings->shouldPurgeAfterRefresh($forceClear)) {
             Blitz::$plugin->cachePurger->purgeUris($purgeableSiteUris);
         }
 
@@ -457,43 +471,118 @@ class RefreshCacheService extends Component
             return;
         }
 
-        $siteUris = [];
+        $clearOnRefresh = Blitz::$plugin->settings->shouldClearOnRefresh();
+        $generateOnRefresh = Blitz::$plugin->settings->shouldGenerateOnRefresh();
+        [$siteUris, $excludedSiteUris] = $this->getFullRefreshSiteUris($clearOnRefresh, $generateOnRefresh);
+        $event->siteUris = $siteUris;
 
-        // Get site URIs to generate before flushing the cache
-        if (Blitz::$plugin->settings->shouldGenerateOnRefresh()) {
-            $siteUris = array_merge(
-                SiteUriHelper::getAllSiteUris(),
-                Blitz::$plugin->settings->getCustomSiteUris(),
-            );
-
-            $event->siteUris = $siteUris;
-        }
-
-        if (Blitz::$plugin->settings->shouldClearOnRefresh()) {
-            // Release jobs, since we're anyway clearing the cache
-            $this->releaseJobs();
-
+        if ($clearOnRefresh) {
             Blitz::$plugin->clearCache->clearAll();
-            Blitz::$plugin->flushCache->flushAll(true);
+
+            // Some purgers use the cache records to find URLs to purge, including URLs for deleted pages.
             Blitz::$plugin->cachePurger->purgeAll();
+            Blitz::$plugin->flushCache->flushAll(isAfterFullClear: true);
+        } elseif ($excludedSiteUris !== []) {
+            Blitz::$plugin->clearCache->clearUris($excludedSiteUris);
         }
 
         if (Blitz::$plugin->settings->shouldExpireOnRefresh()) {
             Blitz::$plugin->expireCache->expireAll();
         }
 
-        if (Blitz::$plugin->settings->shouldGenerateOnRefresh()) {
+        if ($generateOnRefresh) {
             Blitz::$plugin->cacheGenerator->generateUris($siteUris);
-            Blitz::$plugin->deployer->deployUris($siteUris);
+            DeployerHelper::deployRefreshUris($siteUris, $excludedSiteUris);
         }
 
         if (Blitz::$plugin->settings->shouldPurgeAfterRefresh()) {
             Blitz::$plugin->cachePurger->purgeAll();
+        } elseif (!$clearOnRefresh && $excludedSiteUris !== []) {
+            Blitz::$plugin->cachePurger->purgeUris($excludedSiteUris);
+        }
+
+        if (!$clearOnRefresh && $excludedSiteUris !== []) {
+            Blitz::$plugin->flushCache->flushUris($excludedSiteUris);
         }
 
         if ($this->hasEventHandlers(self::EVENT_AFTER_REFRESH_ALL_CACHE)) {
             $this->trigger(self::EVENT_AFTER_REFRESH_ALL_CACHE, $event);
         }
+    }
+
+    /**
+     * Collects the URIs to generate and the excluded URIs to remove before a full refresh flushes any records.
+     *
+     * @return array{list<SiteUriModel>, list<SiteUriModel>}
+     */
+    public function getFullRefreshSiteUris(bool $clearOnRefresh, bool $generateOnRefresh): array
+    {
+        if (!$generateOnRefresh) {
+            return [[], $clearOnRefresh ? [] : $this->getExcludedCachedSiteUris()];
+        }
+
+        [$siteUris, $excludedSiteUris] = $this->getRefreshableAndExcludedSiteUris(SiteUriHelper::getAllSiteUrisWithCustomSiteUris());
+
+        if (!$clearOnRefresh || !Blitz::$plugin->deployer->isDummy) {
+            // A URI can appear in both the custom URI settings and the cache records.
+            $excludedSiteUris = array_values(ArrayHelper::index(
+                array_merge($excludedSiteUris, $this->getExcludedCachedSiteUris()),
+                static fn(SiteUriModel $siteUri): string => $siteUri->siteId . ':' . $siteUri->uri,
+            ));
+        }
+
+        return [$siteUris, $excludedSiteUris];
+    }
+
+    /**
+     * Returns the refreshable and excluded site URIs, in that order.
+     *
+     * @param SiteUriModel[] $siteUris
+     * @return array{list<SiteUriModel>, list<SiteUriModel>}
+     */
+    public function getRefreshableAndExcludedSiteUris(array $siteUris): array
+    {
+        $excludedPatterns = Blitz::$plugin->settings->excludedUriPatterns;
+        if ($excludedPatterns === []) {
+            return [array_values($siteUris), []];
+        }
+
+        $cacheRequest = Blitz::$plugin->cacheRequest;
+
+        $refreshableSiteUris = [];
+        $excludedSiteUris = [];
+        foreach ($siteUris as $siteUri) {
+            if (!$cacheRequest->getIsCachedInclude(mb_strtolower($siteUri->uri))
+                && $cacheRequest->matchesUriPatterns($siteUri, $excludedPatterns)) {
+                $excludedSiteUris[] = $siteUri;
+            } else {
+                $refreshableSiteUris[] = $siteUri;
+            }
+        }
+
+        return [$refreshableSiteUris, $excludedSiteUris];
+    }
+
+    /**
+     * Returns cached site URIs matching excluded URI patterns.
+     *
+     * @return SiteUriModel[]
+     */
+    public function getExcludedCachedSiteUris(): array
+    {
+        if (Blitz::$plugin->settings->excludedUriPatterns === []) {
+            return [];
+        }
+
+        $excludedSiteUris = [];
+        $query = CacheRecord::find()->select(['siteId', 'uri'])->asArray();
+        foreach ($query->batch() as $rows) {
+            $siteUris = array_map(static fn(array $row): SiteUriModel => new SiteUriModel($row), $rows);
+            [, $excludedBatch] = $this->getRefreshableAndExcludedSiteUris($siteUris);
+            array_push($excludedSiteUris, ...$excludedBatch);
+        }
+
+        return $excludedSiteUris;
     }
 
     /**

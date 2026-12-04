@@ -1,5 +1,10 @@
 # Release Notes for Blitz
 
+## 5.16.2 - Unreleased
+
+- Refreshing the cache now clears and purges cached pages that are excluded, and removes their records from the database.
+- Git deployments now keep existing files when the local cache is missing.
+
 ## 5.16.1 - 2026-12-02
 
 - Improved cache generation performance for pages with eager-loaded Matrix entries ([#937](https://github.com/putyourlightson/craft-blitz/issues/937)).
