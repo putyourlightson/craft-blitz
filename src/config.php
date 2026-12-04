@@ -98,7 +98,7 @@ return [
         //        ],
         //    ],
         //    'authenticationMethod' => 'apiKey',
-        //    'apiKey' => '',
+        //    'apiKey' => '$CLOUDFLARE_API_KEY',
         //    'email' => '',
         //],
 
@@ -121,7 +121,7 @@ return [
         //    ],
         //    'commitMessage' => 'Blitz auto commit',
         //    'username' => '',
-        //    'personalAccessToken' => '',
+        //    'personalAccessToken' => '$GIT_PERSONAL_ACCESS_TOKEN',
         //    'name' => '',
         //    'email' => '',
         //    'commandsBefore' => '',
@@ -185,7 +185,7 @@ return [
         //],
 
         // An API key that can be used via a URL (min. 16 characters).
-        //'apiKey' => '',
+        //'apiKey' => '$BLITZ_API_KEY',
 
         // Whether pages containing query string parameters should be generated.
         //'generatePagesWithQueryStringParams' => true,

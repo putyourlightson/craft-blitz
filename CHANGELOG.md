@@ -4,7 +4,7 @@
 
 - Refreshing the cache now clears and purges cached pages that are excluded, and removes their records from the database.
 - Git deployments now keep existing files when the local cache is missing.
-- Fixed a security issue that could cause CloudFront to replay Craft session cookies from cached pages.
+- Fixed a security issue that could cause CloudFront to replay Craft session cookies from cached pages. Clear the Cloudflare cache after updating.
 
 ## 5.16.1 - 2026-12-02
 
