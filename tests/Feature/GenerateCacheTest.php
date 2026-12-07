@@ -44,10 +44,15 @@ beforeEach(function() {
 
     Craft::$app->getResponse()->format = Response::FORMAT_HTML;
 
+    $this->originalMutex = Craft::$app->getMutex();
     $mutex = Mockery::mock(Mutex::class);
     $mutex->shouldReceive('acquire')->andReturn(true);
     $mutex->shouldReceive('release');
     Craft::$app->set('mutex', $mutex);
+});
+
+afterEach(function() {
+    Craft::$app->set('mutex', $this->originalMutex);
 });
 
 test('Cached value is saved with output comments', function() {
@@ -227,8 +232,14 @@ test('Element cache record is saved with eager-loaded custom fields for preloade
     Craft::$app->config->general->preloadSingles = true;
     $singleSectionHandle = App::env('TEST_SINGLE_SECTION_HANDLE');
     $entry = Entry::find()->section($singleSectionHandle)->one();
-    Craft::$app->getView()->setTemplatesPath(Craft::getAlias('@putyourlightson/blitz/test/templates'));
-    Craft::$app->view->renderTemplate('eager.twig');
+    $view = Craft::$app->getView();
+    $templatesPath = $view->getTemplatesPath();
+    try {
+        $view->setTemplatesPath(Craft::getAlias('@putyourlightson/blitz/test/templates'));
+        $view->renderTemplate('eager.twig');
+    } finally {
+        $view->setTemplatesPath($templatesPath);
+    }
 
     Blitz::$plugin->generateCache->save(createOutput(), createSiteUri());
 

@@ -13,9 +13,16 @@ use putyourlightson\blitz\services\RefreshCacheService;
 beforeEach(function() {
     Blitz::$plugin->cacheStorage->deleteAll();
     Blitz::$plugin->generateCache->options->outputComments = null;
+    $this->originalRefreshCache = Blitz::$plugin->refreshCache;
+    $this->originalCacheControlHeader = Blitz::$plugin->settings->cacheControlHeader;
     $refreshCache = Mockery::mock(RefreshCacheService::class . '[refresh]');
     $refreshCache->shouldReceive('refresh')->byDefault();
     Blitz::$plugin->set('refreshCache', $refreshCache);
+});
+
+afterEach(function() {
+    Blitz::$plugin->set('refreshCache', $this->originalRefreshCache);
+    Blitz::$plugin->settings->cacheControlHeader = $this->originalCacheControlHeader;
 });
 
 afterAll(function() {

@@ -13,17 +13,28 @@ use putyourlightson\blitz\drivers\integrations\SeomaticIntegration;
 use putyourlightson\blitz\services\RefreshCacheService;
 
 beforeEach(function() {
+    if (!integrationIsActive(SeomaticIntegration::class)) {
+        $this->markTestSkipped('SEOmatic integration not found in active integrations.');
+    }
+
+    $this->originalRefreshCache = Blitz::$plugin->refreshCache;
+    $this->originalMetaBundles = Seomatic::$plugin->metaBundles;
     Blitz::$plugin->set('refreshCache', Mockery::mock(RefreshCacheService::class . '[refreshAll]'));
     Blitz::$plugin->refreshCache->reset();
 
-    if (integrationIsActive(SeomaticIntegration::class)) {
-        // Prevent invalidation of meta bundles and therefore queue jobs.
-        $metaBundles = Mockery::mock(MetaBundles::class . '[invalidateMetaBundleByElement]');
-        $metaBundles->shouldReceive('invalidateMetaBundleByElement');
-        Seomatic::$plugin->set('metaBundles', $metaBundles);
-        Seomatic::$plugin->metaBundles->deleteMetaBundleBySourceId(SeoEntry::getMetaBundleType(), getChannelSectionId(), getSiteId());
+    // Prevent invalidation of meta bundles and therefore queue jobs.
+    $metaBundles = Mockery::mock(MetaBundles::class . '[invalidateMetaBundleByElement]');
+    $metaBundles->shouldReceive('invalidateMetaBundleByElement');
+    Seomatic::$plugin->set('metaBundles', $metaBundles);
+    Seomatic::$plugin->metaBundles->deleteMetaBundleBySourceId(SeoEntry::getMetaBundleType(), getChannelSectionId(), getSiteId());
+});
+
+afterEach(function() {
+    if (isset($this->originalRefreshCache, $this->originalMetaBundles)) {
+        Blitz::$plugin->set('refreshCache', $this->originalRefreshCache);
+        Seomatic::$plugin->set('metaBundles', $this->originalMetaBundles);
     }
-})->skip(fn() => !integrationIsActive(SeomaticIntegration::class), 'SEOmatic integration not found in active integrations.');
+});
 
 test('Invalidate container caches event without a URL or source triggers a refresh all', function() {
     /** @var MockInterface $refreshCache */

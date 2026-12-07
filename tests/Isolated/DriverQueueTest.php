@@ -505,7 +505,8 @@ test('Releasing a driver ignores its name in another job’s description', funct
 
 test('A second full refresh merges overlapping work and retains URLs missing from its plan', function(string $interface) {
     $plugin = Blitz::$plugin;
-    [$queuedOnly, $custom, $excluded] = $this->uris;
+    [$queuedOnly, $custom] = $this->uris;
+    $excluded = new SiteUriModel(['siteId' => $queuedOnly->siteId, 'uri' => 'blitz-excluded-' . bin2hex(random_bytes(6))]);
     $plugin->settings->customSiteUris = [$custom->toArray()];
     $plugin->settings->excludedUriPatterns = [['siteId' => $excluded->siteId, 'uriPattern' => '^' . $excluded->uri . '$']];
     $plugin->set('cacheStorage', new DummyStorage());
