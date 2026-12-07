@@ -19,6 +19,8 @@ use yii\log\Logger;
 
 class FlushCacheService extends Component
 {
+    private const DELETE_BATCH_SIZE = 1000;
+
     /**
      * @event RefreshCacheEvent
      */
@@ -60,16 +62,18 @@ class FlushCacheService extends Component
             return;
         }
 
-        foreach ($event->siteUris as $siteUri) {
-            CacheRecord::deleteAll([
-                'siteId' => $siteUri->siteId,
-                'uri' => $siteUri->uri,
-            ]);
+        try {
+            foreach ($event->siteUris as $siteUri) {
+                CacheRecord::deleteAll([
+                    'siteId' => $siteUri->siteId,
+                    'uri' => $siteUri->uri,
+                ]);
+            }
+
+            $this->runGarbageCollection();
+        } finally {
+            $mutex->release($lockName);
         }
-
-        $this->runGarbageCollection();
-
-        $mutex->release($lockName);
 
         if ($this->hasEventHandlers(self::EVENT_AFTER_FLUSH_CACHE)) {
             $this->trigger(self::EVENT_AFTER_FLUSH_CACHE, $event);
@@ -104,9 +108,12 @@ class FlushCacheService extends Component
             return;
         }
 
-        $this->deleteAllCacheRecords();
-        $this->runGarbageCollection($isAfterFullClear);
-        $mutex->release($lockName);
+        try {
+            $this->deleteAllCacheRecords();
+            $this->runGarbageCollection($isAfterFullClear);
+        } finally {
+            $mutex->release($lockName);
+        }
 
         if ($this->hasEventHandlers(self::EVENT_AFTER_FLUSH_ALL_CACHE)) {
             $this->trigger(self::EVENT_AFTER_FLUSH_ALL_CACHE, $event);
@@ -118,14 +125,22 @@ class FlushCacheService extends Component
      */
     public function runGarbageCollection(bool $isAfterFullClear = false): void
     {
-        // Get and delete element query records without an associated element query cache
-        $elementQueryRecordIds = ElementQueryRecord::find()
+        // Delete element query records without an associated element query cache.
+        $query = ElementQueryRecord::find()
             ->select(['id'])
             ->joinWith('elementQueryCaches', false)
             ->where(['cacheId' => null])
-            ->column();
+            ->orderBy(['id' => SORT_ASC])
+            ->limit(self::DELETE_BATCH_SIZE);
 
-        ElementQueryRecord::deleteAll(['id' => $elementQueryRecordIds]);
+        $ids = $query->column();
+        while ($ids !== []) {
+            ElementQueryRecord::deleteAll(['id' => $ids]);
+
+            // Deleting each batch shifts row offsets, so resume after its last ID to avoid skipping records.
+            $lastId = end($ids);
+            $ids = (clone $query)->andWhere(['>', 'id', $lastId])->column();
+        }
 
         // Delete includes only after a cache clear
         if ($isAfterFullClear === true) {
@@ -163,31 +178,24 @@ class FlushCacheService extends Component
     }
 
     /**
-     * Deletes the cache records in batches, to avoid database memory issues.
-     *
-     * The reason this is important is due to foreign keys and transactions. Deleting cache records causes a cascade of deletes to other Blitz tables, potentially resulting in huge numbers of rows being deleted. Because it’s the result of a single query, it’s wrapped in a single DB transaction, so the database attempts to keep a rollback checkpoint for the whole thing (resulting in a copy of every deleted row in memory so that it can roll back if the transaction fails). If this uses more than the total memory allocated to the database then it may roll back and restart.
+     * Limits the number of cache records cascading to dependency tables in each delete.
      *
      * @since 5.1.5
      */
     private function deleteAllCacheRecords(): void
     {
-        $batchSize = 100000;
-        $totalCount = CacheRecord::find()->count();
-        $maxIterations = ceil($totalCount / $batchSize);
-
-        $sql = 'DELETE FROM ' . CacheRecord::tableName() . ' LIMIT ' . $batchSize;
+        $db = Craft::$app->getDb();
+        $table = CacheRecord::tableName();
+        $sql = 'DELETE FROM ' . $table . ' ORDER BY id LIMIT ' . self::DELETE_BATCH_SIZE;
 
         // Postgres does not support LIMIT in DELETE queries.
-        if (Craft::$app->getDb()->getIsPgsql()) {
-            $sql = 'DELETE FROM ' . CacheRecord::tableName() . ' WHERE id IN (SELECT id FROM ' . CacheRecord::tableName() . ' LIMIT ' . $batchSize . ')';
+        if ($db->getIsPgsql()) {
+            $sql = 'DELETE FROM ' . $table . ' WHERE id IN (SELECT id FROM ' . $table . ' ORDER BY id LIMIT ' . self::DELETE_BATCH_SIZE . ')';
         }
 
-        for ($i = 0; $i < $maxIterations; $i++) {
-            $deleteCount = Craft::$app->db->createCommand($sql)->execute();
-
-            if ($deleteCount === 0) {
-                return;
-            }
+        $deleteCount = $db->createCommand($sql)->execute();
+        while ($deleteCount === self::DELETE_BATCH_SIZE) {
+            $deleteCount = $db->createCommand($sql)->execute();
         }
     }
 }

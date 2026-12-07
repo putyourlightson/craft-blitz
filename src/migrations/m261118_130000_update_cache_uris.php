@@ -11,9 +11,33 @@ use craft\helpers\Db;
 use putyourlightson\blitz\Blitz;
 use putyourlightson\blitz\records\CacheRecord;
 use RuntimeException;
+use Throwable;
 
 class m261118_130000_update_cache_uris extends Migration
 {
+    /**
+     * @inheritdoc
+     */
+    public function up(bool $throwExceptions = false): bool
+    {
+        try {
+            if (Db::findIndex(CacheRecord::tableName(), ['uriHash'], true, $this->db) === null) {
+                // Cache metadata can be rebuilt. Flush before the migration transaction so each batch can commit.
+                Blitz::$plugin->flushCache->flushAll();
+            }
+        } catch (Throwable $exception) {
+            if ($throwExceptions) {
+                throw $exception;
+            }
+
+            Craft::error($exception->getMessage(), __METHOD__);
+
+            return false;
+        }
+
+        return parent::up($throwExceptions);
+    }
+
     /**
      * @inheritdoc
      */
@@ -21,12 +45,8 @@ class m261118_130000_update_cache_uris extends Migration
     {
         $table = CacheRecord::tableName();
         $hasHashIndex = Db::findIndex($table, ['uriHash'], true, $this->db) !== null;
-        if (!$hasHashIndex) {
-            // Cache metadata can be rebuilt, avoiding a full-table hash backfill.
-            Blitz::$plugin->flushCache->flushAll();
-            if (CacheRecord::find()->exists()) {
-                throw new RuntimeException('Unable to flush the Blitz cache before adding URI hashes.');
-            }
+        if (!$hasHashIndex && CacheRecord::find()->exists()) {
+            throw new RuntimeException('Unable to flush the Blitz cache before adding URI hashes.');
         }
 
         $column = $this->db->getTableSchema($table, true)?->columns['uri'] ?? null;

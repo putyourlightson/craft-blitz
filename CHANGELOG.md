@@ -1,10 +1,11 @@
 # Release Notes for Blitz
 
-## 5.16.2 - Unreleased
+## 5.16.2 - 2026-12-07
 
 - Refreshing the cache now clears and purges cached pages that are excluded, and removes their records from the database.
+- Cache records are now flushed in smaller batches to reduce database lock contention on large sites ([#939](https://github.com/putyourlightson/craft-blitz/issues/939)).
 - Git deployments now keep existing files when the local cache is missing.
-- Fixed a security issue that could cause CloudFront to replay Craft session cookies from cached pages. Clear the Cloudflare cache after updating.
+- Fixed a security issue that could cause CloudFront to replay Craft session cookies from cached pages. If you use CloudFront, invalidate its cache after updating.
 
 ## 5.16.1 - 2026-12-02
 
