@@ -66,6 +66,11 @@ class CloudflarePurger extends BaseCachePurger
     public array $zoneIds = [];
 
     /**
+     * @var bool Whether to purge sites by cache tag.
+     */
+    public bool $purgeBySiteTag = false;
+
+    /**
      * @inheritdoc
      */
     public static function displayName(): string
@@ -86,6 +91,16 @@ class CloudflarePurger extends BaseCachePurger
     }
 
     /**
+     * Returns the Cloudflare cache tag for a site.
+     */
+    public function getSiteCacheTag(int $siteId): ?string
+    {
+        $site = Craft::$app->getSites()->getSiteById($siteId, true);
+
+        return $site === null ? null : 'blitz-site-' . $site->uid;
+    }
+
+    /**
      * @inheritdoc
      */
     public function purgeSite(int $siteId, callable $setProgressHandler = null, bool $queue = true): void
@@ -98,6 +113,17 @@ class CloudflarePurger extends BaseCachePurger
             );
 
             return;
+        }
+
+        if ($this->purgeBySiteTag) {
+            $siteTag = $this->getSiteCacheTag($siteId);
+            if ($siteTag === null) {
+                return;
+            }
+
+            $this->sendRequest('post', 'purge_cache', $siteId, [
+                'tags' => [$siteTag],
+            ]);
         }
 
         $this->sendRequest('delete', 'purge_cache', $siteId, [
@@ -199,18 +225,18 @@ class CloudflarePurger extends BaseCachePurger
         return [
             [
                 ['apiToken'], 'required', 'when' => function(CloudflarePurger $purger) {
-                    return $purger->authenticationMethod == 'apiToken';
-                },
+                return $purger->authenticationMethod == 'apiToken';
+            },
             ],
             [
                 ['apiKey', 'email'], 'required', 'when' => function(CloudflarePurger $purger) {
-                    return $purger->authenticationMethod == 'apiKey';
-                },
+                return $purger->authenticationMethod == 'apiKey';
+            },
             ],
             [
                 ['email'], 'email', 'when' => function(CloudflarePurger $purger) {
-                    return $purger->authenticationMethod == 'apiKey';
-                },
+                return $purger->authenticationMethod == 'apiKey';
+            },
             ],
         ];
     }

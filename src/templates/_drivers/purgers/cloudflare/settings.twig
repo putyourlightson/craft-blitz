@@ -39,6 +39,14 @@
 }) }}
 
 
+{{ forms.lightswitchField({
+    label: "Purge by Site Tag"|t('blitz'),
+    instructions: "Enable this if multiple sites share a Cloudflare zone and you want to purge a site’s cached pages without clearing the cache for the entire zone. Avoid using server rewrites to serve cached files directly, since they bypass Blitz’s cache tags. After enabling this setting, purge the affected zones once in Cloudflare to clear previously untagged entries."|t('blitz'),
+    name: 'purgeBySiteTag',
+    on: purger.purgeBySiteTag,
+    disabled: readOnly,
+}) }}
+
 {{ forms.selectField({
     label: "Authentication Method"|t('blitz'),
     instructions: "The authentication method for connecting to the Cloudflare API."|t('blitz'),
@@ -46,7 +54,7 @@
     name: 'authenticationMethod',
     value: purger.authenticationMethod,
     options: {
-        apiToken: "API Token"|t('blitz'),
+        apiToken: "API Token (recommended)"|t('blitz'),
         apiKey: "API Key"|t('blitz'),
     },
     toggle: true,
@@ -96,6 +104,4 @@
     Cloudflare does not cache HTML by default. To enable static page caching, first set “Browser Cache TTL” to “Respect Existing Headers” in the  “Caching” page of the domain in your account. Then create a new page rule in the “Page Rules” page (you get 3 rules with a free plan). Enter a URL pattern such as `domain.com/*` and add a “Cache Level” setting with a value of “Cache Everything”. Click “Save and Deploy” and then visit your site. With dev tools open you should see a cache response (`HIT`, `MISS`, etc.) in the `CF-Cache-Status` header.
 {% endset %}
 
-<p class="light">
-    {{ helpText|markdown }}
-</p>
+{{ forms.field({'warning': helpText|trim}) }}

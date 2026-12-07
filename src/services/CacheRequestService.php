@@ -18,6 +18,7 @@ use craft\web\Request;
 use craft\web\TemplateResponseFormatter;
 use putyourlightson\blitz\Blitz;
 use putyourlightson\blitz\drivers\generators\BaseCacheGenerator;
+use putyourlightson\blitz\drivers\purgers\CloudflarePurger;
 use putyourlightson\blitz\drivers\storage\BaseCacheStorage;
 use putyourlightson\blitz\enums\HeaderEnum;
 use putyourlightson\blitz\events\ResponseEvent;
@@ -863,12 +864,19 @@ class CacheRequestService extends Component
         }
 
         // Add cache tag header if set
+        $purger = Blitz::$plugin->cachePurger;
         $tags = Blitz::$plugin->cacheTags->getSiteUriTags($siteUri);
-        if (!empty($tags)) {
-            $tagHeaderName = Blitz::$plugin->cachePurger->tagHeaderName;
-            if ($tagHeaderName) {
-                $tagsHeader = implode(Blitz::$plugin->cachePurger->tagHeaderDelimiter, $tags);
-                $headers->set($tagHeaderName, $tagsHeader);
+        if (!empty($tags) && $purger->tagHeaderName) {
+            $headers->set($purger->tagHeaderName, implode($purger->tagHeaderDelimiter, $tags));
+        }
+
+        if ($purger instanceof CloudflarePurger && $purger->purgeBySiteTag) {
+            $siteTag = $purger->getSiteCacheTag((int)$siteUri->siteId);
+            if ($siteTag !== null) {
+                $cacheTagHeader = HeaderEnum::CACHE_TAG->value;
+                $cacheTags = $headers->get($cacheTagHeader, [], false);
+                $cacheTags[] = $siteTag;
+                $headers->set($cacheTagHeader, implode(',', $cacheTags));
             }
         }
 
