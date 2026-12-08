@@ -1,5 +1,9 @@
 # Release Notes for Blitz
 
+## 4.25.1 - 2026-12-08
+
+- Fixed a security issue that could cause CloudFront to replay Craft session cookies from cached pages. If you use CloudFront, invalidate its cache after updating.
+
 ## 4.25.0 - 2026-11-25
 
 > [!NOTE]

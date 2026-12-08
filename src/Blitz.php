@@ -453,7 +453,7 @@ class Blitz extends Plugin
                 $entry = $event->element;
                 if ($entry instanceof Entry && $entry->getIsCanonical()) {
                     $section = $entry->getSection();
-                    if ($section?->type === Section::TYPE_STRUCTURE && $section->structureId === $event->structureId) {
+                    if ($section->type === Section::TYPE_STRUCTURE && $section->structureId === $event->structureId) {
                         $positions[$entry->id] = (new Query())
                             ->select(['root', 'lft', 'level'])
                             ->from(Table::STRUCTUREELEMENTS)
@@ -472,10 +472,10 @@ class Blitz extends Plugin
 
                 // Craft can emit a structure update without changing the entry’s position.
                 if ($element instanceof Entry && $position && $position != [
-                    'root' => $element->root,
-                    'lft' => $element->lft,
-                    'level' => $element->level,
-                ]) {
+                        'root' => $element->root,
+                        'lft' => $element->lft,
+                        'level' => $element->level,
+                    ]) {
                     $this->refreshCache->addMovedEntry($element);
                 } else {
                     $this->refreshCache->addElement($element);

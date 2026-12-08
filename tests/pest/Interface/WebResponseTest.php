@@ -29,10 +29,11 @@ test('Response contains the default cache control header when the page is not ca
 });
 
 test('Response contains the cache control header when the page is cacheable', function() {
+    Blitz::$plugin->settings->cacheControlHeader = 'public, s-maxage=60';
     $response = sendRequest();
 
     expect($response->headers->get(HeaderEnum::CACHE_CONTROL))
-        ->toEqual(Blitz::$plugin->settings->cacheControlHeader);
+        ->toEqual('public, s-maxage=60, no-cache="Set-Cookie"');
 });
 
 test('Response contains the expired cache control header and the cache is refreshed when the page is expired', function() {
@@ -50,7 +51,7 @@ test('Response contains the expired cache control header and the cache is refres
     $response = Blitz::$plugin->cacheRequest->getCachedResponse($siteUri);
 
     expect($response->headers->get(HeaderEnum::CACHE_CONTROL))
-        ->toEqual(Blitz::$plugin->settings->cacheControlHeaderExpired);
+        ->toEqual(Blitz::$plugin->settings->cacheControlHeaderExpired . ', no-cache="Set-Cookie"');
 });
 
 test('Response adds the powered by header', function() {
