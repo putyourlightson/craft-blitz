@@ -124,6 +124,8 @@ class CloudflarePurger extends BaseCachePurger
             $this->sendRequest('post', 'purge_cache', $siteId, [
                 'tags' => [$siteTag],
             ]);
+
+            return;
         }
 
         $this->sendRequest('delete', 'purge_cache', $siteId, [
