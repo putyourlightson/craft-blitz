@@ -450,7 +450,7 @@
         {% endset %}
         {{ forms.selectField({
             label: "Query String Caching"|t('blitz'),
-            instructions: instructions("Whether URLs with query strings should cached and how.", info),
+            instructions: instructions("Whether URLs with query strings should be cached and how. Clear or refresh the cache after changing this setting.", info),
             warning: (config.queryStringCaching is defined ? configWarning('queryStringCaching')),
             name: 'settings[queryStringCaching]',
             options: {

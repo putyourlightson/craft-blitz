@@ -12,6 +12,7 @@ use putyourlightson\blitz\Blitz;
 use putyourlightson\blitz\events\RefreshCacheEvent;
 use putyourlightson\blitz\helpers\FilePathHelper;
 use putyourlightson\blitz\helpers\SiteUriHelper;
+use putyourlightson\blitz\models\SettingsModel;
 use putyourlightson\blitz\models\SiteUriModel;
 use putyourlightson\blitz\services\CacheRequestService;
 use yii\base\ErrorException;
@@ -220,7 +221,7 @@ class FileStorage extends BaseCacheStorage
     }
 
     /**
-     * Returns file paths for the provided site ID and URI.
+     * Returns the file paths for the provided site ID and URI.
      *
      * @return string[]
      */
@@ -236,7 +237,16 @@ class FileStorage extends BaseCacheStorage
             return [];
         }
 
-        $filePath = $this->getNormalizedFilePath($sitePath, $siteUri->uri);
+        $uri = $siteUri->uri;
+
+        // Same-page rewrites ignore the query parameter used to route cached includes.
+        if (str_starts_with($uri, CacheRequestService::CACHED_INCLUDE_PREFIX)
+            && Blitz::$plugin->settings->queryStringCaching === SettingsModel::QUERY_STRINGS_CACHE_URLS_AS_SAME_PAGE
+        ) {
+            $uri = explode('?', $uri, 2)[0];
+        }
+
+        $filePath = $this->getNormalizedFilePath($sitePath, $uri);
 
         // Ensure the file path is a subpath of the site path
         if (!FileHelper::isWithin($filePath, $sitePath)) {
@@ -257,7 +267,7 @@ class FileStorage extends BaseCacheStorage
          * Similar issue: https://www.drupal.org/project/boost/issues/1398578
          * Solution: https://www.drupal.org/files/issues/boost-n1398578-19.patch
          */
-        $decodedUri = rawurldecode($siteUri->uri);
+        $decodedUri = rawurldecode($uri);
         $decodedFilePath = $this->getNormalizedFilePath($sitePath, $decodedUri);
         if ($decodedFilePath !== $filePath
             && FileHelper::isWithin($decodedFilePath, $sitePath)
@@ -270,7 +280,7 @@ class FileStorage extends BaseCacheStorage
     }
 
     /**
-     * Returns site path from provided site ID.
+     * Returns the site path for the provided site ID.
      */
     public function getSitePath(int $siteId): ?string
     {
@@ -314,7 +324,7 @@ class FileStorage extends BaseCacheStorage
         }
 
         return count(FileHelper::findFiles($path, [
-            'except' => [CacheRequestService::CACHED_INCLUDE_PREFIX . '/'],
+            'except' => [CacheRequestService::CACHED_INCLUDE_PREFIX . '*/'],
             'only' => ['index.html'],
         ]));
     }
