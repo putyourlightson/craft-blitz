@@ -325,8 +325,8 @@ test('Element query cache IDs are returned when a disabled entry is changed', fu
     $refreshData = RefreshDataModel::createFromElement($entry);
     $elementQueryRecord = ElementQueryRecord::find()->orderBy(['id' => SORT_DESC])->one();
 
-    expect(RefreshCacheHelper::getElementQueryCacheIds($elementQueryRecord, $refreshData))
-        ->toHaveCount(1);
+    expect(RefreshCacheHelper::elementQueryMatches($elementQueryRecord, $refreshData))->toBeTrue()
+        ->and(RefreshCacheHelper::getCacheIdsForElementQueryIds([$elementQueryRecord->id]))->toHaveCount(1);
 });
 
 test('Element query type records are returned when an entry is changed', function() {
@@ -468,10 +468,8 @@ test('Element query type records are deleted when executing them results in an e
     Blitz::$plugin->generateCache->options->trackElementQueries = false;
 
     $elementQueryRecord = ElementQueryRecord::find()->one();
-    RefreshCacheHelper::getElementQueryCacheIds($elementQueryRecord, new RefreshDataModel());
-
-    expect(ElementQueryRecord::find()->count())
-        ->toBe(0);
+    expect(RefreshCacheHelper::elementQueryMatches($elementQueryRecord, new RefreshDataModel()))->toBeFalse()
+        ->and(ElementQueryRecord::find()->count())->toBe(0);
 });
 
 test('SSI include site URIs are returned for a cached include site URI', function() {

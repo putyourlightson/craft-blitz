@@ -47,14 +47,14 @@ test('Refresh jobs synchronously clear and purge only element pages before query
     $refreshData->addElementId(Entry::class, $entry->id, [$entry->siteId]);
     $refreshData->addSourceId(Entry::class, $entry->sectionId);
 
-    $savePage = function(string $uri, bool $direct = false, bool $query = false) use ($plugin, $entry): int {
+    $savePage = function(string $uri, bool $direct = false, array $queries = []) use ($plugin, $entry): int {
         $plugin->generateCache->reset();
         $plugin->generateCache->options->cachingEnabled = true;
         if ($direct) {
             $plugin->generateCache->addElement($entry);
         }
-        if ($query) {
-            $plugin->generateCache->addElementQuery(Entry::find()->sectionId($entry->sectionId)->siteId($entry->siteId));
+        foreach ($queries as $query) {
+            $plugin->generateCache->addElementQuery($query);
         }
         $siteUri = createSiteUri($entry->siteId, $uri);
         $plugin->generateCache->save(createOutput(), $siteUri);
@@ -62,18 +62,21 @@ test('Refresh jobs synchronously clear and purge only element pages before query
         return (int)CacheRecord::find()->select('id')->where($siteUri->toArray())->scalar();
     };
 
+    $sectionQuery = Entry::find()->sectionId($entry->sectionId)->siteId($entry->siteId);
+    $titleQuery = Entry::find()->sectionId($entry->sectionId)->siteId($entry->siteId)->title($entry->title);
+
     // Reverse insertion order and overlap dependencies to verify sorting and deduplication.
-    $savePage('z-direct', direct: true, query: true);
+    $savePage('z-direct', direct: true, queries: [$sectionQuery]);
     $directCacheId = $savePage('m-direct', direct: true);
     $refreshData->addCacheId($savePage('n-explicit'));
-    $savePage('b-query', query: true);
-    $savePage('a-query', query: true);
+    $savePage('b-query', queries: [$titleQuery]);
+    $savePage('a-query', queries: [$sectionQuery, $titleQuery]);
     $taggedCacheId = $savePage('c-tagged');
     $plugin->cacheTags->saveTags('sectionId:' . $entry->sectionId, $taggedCacheId);
     $plugin->cacheTags->saveTags('sectionId:' . $entry->sectionId, $directCacheId);
     $savePage('unrelated');
     if ($cached) {
-        $savePage($entry->uri, query: true);
+        $savePage($entry->uri, queries: [$sectionQuery]);
     }
 
     $clearedUris = [];
@@ -125,7 +128,7 @@ test('Refresh jobs synchronously clear and purge only element pages before query
 
         expect($refreshedUris[0])->toBe($entry->uri)
             ->and(array_slice($refreshedUris, 1))
-            ->toEqualCanonicalizing(['a-query', 'b-query', 'c-tagged', 'm-direct', 'n-explicit', 'z-direct']);
+            ->toBe(['a-query', 'b-query', 'c-tagged', 'm-direct', 'n-explicit', 'z-direct']);
 
         $expectedClearedUris = [];
         if ($refreshMode === SettingsModel::REFRESH_MODE_CLEAR_AND_GENERATE || $forceClear) {

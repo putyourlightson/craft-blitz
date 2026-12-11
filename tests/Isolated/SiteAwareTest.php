@@ -109,7 +109,8 @@ test('SiteAware query matching respects the queried variant rather than the cach
         ->and($queryRecords[0]->id)->toBe($records[$this->entry->siteId]->id)
         ->and(ElementQuerySiteRecord::find()->select(['siteId'])->where(['queryId' => $records[$this->entry->siteId]->id])->column())->toBe([$this->entry->siteId])
         ->and(ElementQuerySiteRecord::find()->select(['siteId'])->where(['queryId' => $records[$this->otherSiteId]->id])->column())->toBe([$this->otherSiteId]);
-    expect(RefreshCacheHelper::getElementQueryCacheIds($records[$this->entry->siteId], $data))->toHaveCount(1);
+    expect(RefreshCacheHelper::elementQueryMatches($queryRecords[0], $data))->toBeTrue()
+        ->and(RefreshCacheHelper::getCacheIdsForElementQueryIds([$queryRecords[0]->id]))->toHaveCount(1);
 
     // Use an invalid order column to prove that the other-site query is not executed.
     $otherSiteRecord = $records[$this->otherSiteId];
@@ -117,7 +118,7 @@ test('SiteAware query matching respects the queried variant rather than the cach
     $params['orderBy'] = ['invalidColumn' => SORT_ASC];
     $otherSiteRecord->params = Json::encode($params);
     $otherSiteRecord->save(false);
-    expect(RefreshCacheHelper::getElementQueryCacheIds($otherSiteRecord, $data))->toBeEmpty()
+    expect(RefreshCacheHelper::elementQueryMatches($otherSiteRecord, $data))->toBeFalse()
         ->and(ElementQueryRecord::findOne($otherSiteRecord->id))->not->toBeNull();
 });
 
@@ -204,7 +205,8 @@ test('SiteAware multi-site and timestamp queries still refresh when affected', f
         $generate->save('Site-aware query', createSiteUri($this->entry->siteId, 'site-aware/multi-' . $record->id));
         $data = new RefreshDataModel();
         $data->addElementId(Entry::class, $this->entry->id, [$this->entry->siteId]);
-        expect(RefreshCacheHelper::getElementQueryCacheIds($record, $data))->toHaveCount(1);
+        expect(RefreshCacheHelper::elementQueryMatches($record, $data))->toBeTrue()
+            ->and(RefreshCacheHelper::getCacheIdsForElementQueryIds([$record->id]))->toHaveCount(1);
     }
 });
 

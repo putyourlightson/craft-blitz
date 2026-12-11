@@ -19,6 +19,7 @@ use putyourlightson\blitz\models\RefreshDataModel;
 use putyourlightson\blitz\models\SiteUriModel;
 use putyourlightson\blitz\records\ElementCacheRecord;
 use putyourlightson\blitz\records\ElementFieldCacheRecord;
+use putyourlightson\blitz\records\ElementQueryCacheRecord;
 use putyourlightson\blitz\records\ElementQueryRecord;
 use putyourlightson\blitz\records\ElementQuerySiteRecord;
 use Throwable;
@@ -34,6 +35,8 @@ use yii\log\Logger;
  */
 class RefreshCacheHelper
 {
+    private const ELEMENT_QUERY_ID_BATCH_SIZE = 1000;
+
     /**
      * Updates moved entries’ and descendants’ URIs before resolving the URLs to refresh.
      */
@@ -246,17 +249,38 @@ class RefreshCacheHelper
     }
 
     /**
-     * Returns cache IDs for an element query record using the provided refresh data.
+     * Returns distinct cache IDs linked to the given tracked query IDs.
      *
+     * @param int[] $queryIds
      * @return int[]
      */
-    public static function getElementQueryCacheIds(ElementQueryRecord $elementQueryRecord, RefreshDataModel $refreshData): array
+    public static function getCacheIdsForElementQueryIds(array $queryIds): array
+    {
+        $cacheIds = [];
+        foreach (array_chunk($queryIds, self::ELEMENT_QUERY_ID_BATCH_SIZE) as $chunk) {
+            $ids = ElementQueryCacheRecord::find()
+                ->select(['cacheId'])
+                ->distinct()
+                ->where(['queryId' => $chunk])
+                ->column();
+            foreach ($ids as $id) {
+                $cacheIds[(int)$id] = true;
+            }
+        }
+
+        return array_keys($cacheIds);
+    }
+
+    /**
+     * Returns whether the tracked query’s results include an affected element.
+     */
+    public static function elementQueryMatches(ElementQueryRecord $elementQueryRecord, RefreshDataModel $refreshData): bool
     {
         // Ensure class still exists as a plugin may have been removed since being saved
         if (!class_exists($elementQueryRecord->type)) {
             $elementQueryRecord->delete();
 
-            return [];
+            return false;
         }
 
         $params = Json::decodeIfJson($elementQueryRecord->params);
@@ -265,7 +289,7 @@ class RefreshCacheHelper
         if (!is_array($params)) {
             $elementQueryRecord->delete();
 
-            return [];
+            return false;
         }
 
         /** @var class-string<ElementInterface> $elementType */
@@ -275,7 +299,7 @@ class RefreshCacheHelper
         if ($elementQuery === null) {
             $elementQueryRecord->delete();
 
-            return [];
+            return false;
         }
 
         $elementIds = $refreshData->getElementIds($elementType);
@@ -285,7 +309,7 @@ class RefreshCacheHelper
             || in_array('dateUpdated', ElementQueryHelper::getElementQueryAttributes($elementQuery), true);
 
         if (!$usesDateUpdated && !self::elementQueryMatchesAffectedSites($elementQuery, $elementType, $elementIds, $refreshData)) {
-            return [];
+            return false;
         }
 
         $elementQueryResults = [];
@@ -305,30 +329,21 @@ class RefreshCacheHelper
         }
 
         if (empty($elementQueryResults)) {
-            return [];
+            return false;
         }
 
         // Build the lookup once to avoid scanning changed IDs for every query result.
         $elementIdSet = array_fill_keys($elementIds, true);
-        $matches = false;
         foreach ($elementQueryResults as $row) {
             if (!isset($elementIdSet[$row['id']])) {
                 continue;
             }
             $siteIds = $refreshData->getElementSiteIds($elementType, (int)$row['id']);
             if ($usesDateUpdated || $siteIds === null || in_array((int)$row['siteId'], $siteIds, true)) {
-                $matches = true;
-                break;
+                return true;
             }
         }
-        if (!$matches) {
-            return [];
-        }
-
-        // Return related element query cache IDs
-        return $elementQueryRecord->getElementQueryCaches()
-            ->select(['cacheId'])
-            ->column();
+        return false;
     }
 
     /**

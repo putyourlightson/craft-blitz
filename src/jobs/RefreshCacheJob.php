@@ -80,9 +80,12 @@ class RefreshCacheJob extends BaseJob implements RetryableJobInterface
             if (!empty($refreshData->getElementIds($elementType))) {
                 $elementQueryRecords = RefreshCacheHelper::getElementTypeQueryRecords($elementType, $refreshData);
                 $total = count($elementQueryRecords);
+                $matchingQueryIds = [];
 
                 foreach ($elementQueryRecords as $index => $elementQueryRecord) {
-                    $refreshData->addCacheIds(RefreshCacheHelper::getElementQueryCacheIds($elementQueryRecord, $refreshData));
+                    if (RefreshCacheHelper::elementQueryMatches($elementQueryRecord, $refreshData)) {
+                        $matchingQueryIds[] = $elementQueryRecord->id;
+                    }
 
                     $count = $index + 1;
                     $this->setProgress($queue, $count / $total,
@@ -93,6 +96,8 @@ class RefreshCacheJob extends BaseJob implements RetryableJobInterface
                         ])
                     );
                 }
+
+                $refreshData->addCacheIds(RefreshCacheHelper::getCacheIdsForElementQueryIds($matchingQueryIds));
             }
         }
 
