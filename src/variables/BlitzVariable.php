@@ -151,18 +151,26 @@ class BlitzVariable
         [$includeId, $index] = Blitz::$plugin->generateCache->saveInclude($siteId, $template, $params);
 
         $includeUri = $uriPrefix . $index;
+        $isCachedInclude = $uriPrefix === CacheRequestService::CACHED_INCLUDE_PREFIX;
+        $isIncludeRequest = $config->requestType === VariableConfigModel::INCLUDE_REQUEST_TYPE;
+
+        if ($isIncludeRequest && Blitz::$plugin->cacheRequest->shouldInlineIncludes()) {
+            return Template::raw(Craft::$app->getView()->renderTemplate($template, $params));
+        }
+
+        // Blitz uses the path param to look up cached includes. SSI also relies on it for routing.
+        $urlParams = null;
+        if ($isCachedInclude || $isIncludeRequest) {
+            $pathParam = $isCachedInclude
+                ? Blitz::$plugin->settings->cachedIncludePathParam
+                : Blitz::$plugin->cacheRequest->cachedIncludePathParam;
+            $urlParams = [$pathParam => $includeUri];
+        }
 
         // Create a root relative URL to account for sub-folders
-        $uri = UrlHelper::rootRelativeUrl(UrlHelper::siteUrl($includeUri));
+        $uri = UrlHelper::rootRelativeUrl(UrlHelper::siteUrl($includeUri, $urlParams));
 
-        if ($config->requestType === VariableConfigModel::INCLUDE_REQUEST_TYPE) {
-            if (Blitz::$plugin->cacheRequest->shouldInlineIncludes()) {
-                return Template::raw(Craft::$app->getView()->renderTemplate($template, $params));
-            }
-
-            // Add the path param as a query string param with the include URI. Since SSI ignores the actual URI, we’ll use the path param to route the request.
-            $uri = $uri . '?' . Blitz::$plugin->cacheRequest->cachedIncludePathParam . '=' . $includeUri;
-
+        if ($isIncludeRequest) {
             if (Blitz::$plugin->settings->ssiEnabled) {
                 return $this->getSsiTag($uri, $includeId);
             }
@@ -172,7 +180,8 @@ class BlitzVariable
             }
         }
 
-        return $this->getScript($uri, $params, $config);
+        // Cached includes load their params from the stored record. Extra query params would make file rewrites miss.
+        return $this->getScript($uri, $isCachedInclude ? [] : $params, $config);
     }
 
     /**

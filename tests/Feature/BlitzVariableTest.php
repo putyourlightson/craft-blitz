@@ -6,6 +6,7 @@
 
 use putyourlightson\blitz\assets\BlitzInjectScriptAsset;
 use putyourlightson\blitz\Blitz;
+use putyourlightson\blitz\services\CacheRequestService;
 use putyourlightson\blitz\variables\BlitzVariable;
 
 test('Cached include tag contains provided options', function() {
@@ -35,6 +36,29 @@ test('Cached include tag contains path param', function() {
 
     expect($match[1])
         ->toContain(Craft::$app->getConfig()->getGeneral()->pathParam . '=');
+});
+
+test('AJAX cached includes fetch the cache URI with the configured path param', function() {
+    $settings = Blitz::$plugin->settings;
+    $originalPathParam = $settings->cachedIncludePathParam;
+    $settings->cachedIncludePathParam = 'includePath';
+
+    try {
+        $params = ['id' => 1];
+        $siteId = Craft::$app->getSites()->getCurrentSite()->id;
+        [, $index] = Blitz::$plugin->generateCache->saveInclude($siteId, 'test', $params);
+        $includeUri = CacheRequestService::CACHED_INCLUDE_PREFIX . $index;
+
+        $variable = new BlitzVariable();
+        $tagString = (string)$variable->includeCached('test', $params, ['requestType' => 'ajax']);
+
+        expect($tagString)->toContain(
+            '/' . $includeUri . '?includePath=' . $includeUri . '"',
+            'data-blitz-params=""',
+        );
+    } finally {
+        $settings->cachedIncludePathParam = $originalPathParam;
+    }
 });
 
 test('Cached include tag should inline includes when configured to', function() {
