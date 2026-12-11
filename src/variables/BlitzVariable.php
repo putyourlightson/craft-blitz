@@ -273,8 +273,9 @@ class BlitzVariable
             return Template::raw($value);
         }
 
-        $actionUrl = UrlHelper::actionUrl('blitz/csrf/json', null, null, false);
-        $uri = UrlHelper::siteUrl(UrlHelper::rootRelativeUrl($actionUrl));
+        $showScriptName = !Craft::$app->getConfig()->getGeneral()->omitScriptNameInUrls;
+        $actionUrl = UrlHelper::actionUrl('blitz/csrf/json', showScriptName: $showScriptName);
+        $uri = UrlHelper::rootRelativeUrl($actionUrl);
         $config = new VariableConfigModel(['property' => $property]);
 
         return $this->getScript($uri, [], $config);

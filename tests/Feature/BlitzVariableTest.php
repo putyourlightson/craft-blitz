@@ -121,6 +121,30 @@ test('The CSRF input function outputs an inject script placeholder', function() 
         ->toContain('id="blitz-inject-1"');
 });
 
+test('CSRF helpers use the action URL relative to the web root on subdirectory installs', function() {
+    $site = Craft::$app->getSites()->getCurrentSite();
+    $baseUrl = $site->getBaseUrl(false);
+    $webAlias = Craft::getAlias('@web');
+    $general = Craft::$app->getConfig()->getGeneral();
+    $omitScriptNameInUrls = $general->omitScriptNameInUrls;
+
+    try {
+        Craft::setAlias('@web', 'https://example.test/cms');
+        $site->setBaseUrl('https://example.test/cms');
+        $general->omitScriptNameInUrls = true;
+
+        $variable = new BlitzVariable();
+        foreach (['csrfInput', 'csrfParam', 'csrfToken'] as $method) {
+            expect((string)$variable->$method())
+                ->toContain('data-blitz-uri="/cms/actions/blitz/csrf/json"');
+        }
+    } finally {
+        Craft::setAlias('@web', $webAlias);
+        $site->setBaseUrl($baseUrl);
+        $general->omitScriptNameInUrls = $omitScriptNameInUrls;
+    }
+});
+
 test('The CSRF input function called in an AJAX request does not output an inject script placeholder', function() {
     Craft::$app->getRequest()->getHeaders()->set('X-Requested-With', 'XMLHttpRequest');
     $variable = new BlitzVariable();
