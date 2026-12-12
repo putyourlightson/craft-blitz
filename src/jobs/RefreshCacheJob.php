@@ -81,6 +81,7 @@ class RefreshCacheJob extends BaseJob implements RetryableJobInterface
                 $elementQueryRecords = RefreshCacheHelper::getElementTypeQueryRecords($elementType, $refreshData);
                 $total = count($elementQueryRecords);
                 $matchingQueryIds = [];
+                $lastProgressAt = null;
 
                 foreach ($elementQueryRecords as $index => $elementQueryRecord) {
                     if (RefreshCacheHelper::elementQueryMatches($elementQueryRecord, $refreshData)) {
@@ -88,6 +89,11 @@ class RefreshCacheJob extends BaseJob implements RetryableJobInterface
                     }
 
                     $count = $index + 1;
+                    $now = time();
+                    if ($now === $lastProgressAt && $count < $total) {
+                        continue;
+                    }
+
                     $this->setProgress($queue, $count / $total,
                         Craft::t('blitz', 'Checking {count} of {total} {elementType} queries', [
                             'count' => $count,
@@ -95,6 +101,7 @@ class RefreshCacheJob extends BaseJob implements RetryableJobInterface
                             'elementType' => $elementType::lowerDisplayName(),
                         ])
                     );
+                    $lastProgressAt = $now;
                 }
 
                 $refreshData->addCacheIds(RefreshCacheHelper::getCacheIdsForElementQueryIds($matchingQueryIds));
