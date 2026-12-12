@@ -245,7 +245,32 @@ class RefreshCacheHelper
         /** @var ElementQueryRecord[] */
         return ElementQueryRecord::find()
             ->where(['id' => $queryIds])
+            ->orderBy(['id' => SORT_ASC])
             ->all();
+    }
+
+    /**
+     * Returns a set of query IDs linked to at least one cache ID that still needs refreshing.
+     *
+     * @param int[] $queryIds
+     * @param array<int, true> $coveredCacheIds
+     * @return array<int, true>
+     */
+    public static function getElementQueryIdsWithUncoveredCaches(array $queryIds, array $coveredCacheIds): array
+    {
+        $query = ElementQueryCacheRecord::find()
+            ->select(['cacheId', 'queryId'])
+            ->where(['queryId' => $queryIds])
+            ->asArray();
+
+        $uncoveredQueryIds = [];
+        foreach ($query->each() as $row) {
+            if (!isset($coveredCacheIds[$row['cacheId']])) {
+                $uncoveredQueryIds[(int)$row['queryId']] = true;
+            }
+        }
+
+        return $uncoveredQueryIds;
     }
 
     /**

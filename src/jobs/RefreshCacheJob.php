@@ -16,6 +16,9 @@ use yii\queue\RetryableJobInterface;
 
 class RefreshCacheJob extends BaseJob implements RetryableJobInterface
 {
+    // In benchmarks, 25 skipped nearly as many replays as checking queries individually, with fewer cache-link lookups.
+    private const ELEMENT_QUERY_BATCH_SIZE = 25;
+
     /**
      * @var array
      */
@@ -80,31 +83,46 @@ class RefreshCacheJob extends BaseJob implements RetryableJobInterface
             if (!empty($refreshData->getElementIds($elementType))) {
                 $elementQueryRecords = RefreshCacheHelper::getElementTypeQueryRecords($elementType, $refreshData);
                 $total = count($elementQueryRecords);
-                $matchingQueryIds = [];
                 $lastProgressAt = null;
+                $coveredCacheIds = array_fill_keys($refreshData->getCacheIds(), true);
+                $initialCacheCount = count($coveredCacheIds);
 
-                foreach ($elementQueryRecords as $index => $elementQueryRecord) {
-                    if (RefreshCacheHelper::elementQueryMatches($elementQueryRecord, $refreshData)) {
-                        $matchingQueryIds[] = $elementQueryRecord->id;
+                foreach (array_chunk($elementQueryRecords, self::ELEMENT_QUERY_BATCH_SIZE, true) as $batch) {
+                    // The candidate lookup already accounted for the cache IDs we started with.
+                    $uncoveredQueryIds = null;
+                    if (count($coveredCacheIds) > $initialCacheCount) {
+                        $uncoveredQueryIds = RefreshCacheHelper::getElementQueryIdsWithUncoveredCaches(
+                            array_column($batch, 'id'),
+                            $coveredCacheIds,
+                        );
                     }
 
-                    $count = $index + 1;
-                    $now = time();
-                    if ($now === $lastProgressAt && $count < $total) {
-                        continue;
+                    $matchingQueryIds = [];
+                    foreach ($batch as $index => $elementQueryRecord) {
+                        if (($uncoveredQueryIds === null || isset($uncoveredQueryIds[$elementQueryRecord->id]))
+                            && RefreshCacheHelper::elementQueryMatches($elementQueryRecord, $refreshData)
+                        ) {
+                            $matchingQueryIds[] = $elementQueryRecord->id;
+                        }
+
+                        $count = $index + 1;
+                        $now = time();
+                        if ($now !== $lastProgressAt || $count === $total) {
+                            $this->setProgress($queue, $count / $total,
+                                Craft::t('blitz', 'Checking {count} of {total} {elementType} queries', [
+                                    'count' => $count,
+                                    'total' => $total,
+                                    'elementType' => $elementType::lowerDisplayName(),
+                                ])
+                            );
+                            $lastProgressAt = $now;
+                        }
                     }
 
-                    $this->setProgress($queue, $count / $total,
-                        Craft::t('blitz', 'Checking {count} of {total} {elementType} queries', [
-                            'count' => $count,
-                            'total' => $total,
-                            'elementType' => $elementType::lowerDisplayName(),
-                        ])
-                    );
-                    $lastProgressAt = $now;
+                    $cacheIds = RefreshCacheHelper::getCacheIdsForElementQueryIds($matchingQueryIds);
+                    $refreshData->addCacheIds($cacheIds);
+                    $coveredCacheIds += array_fill_keys($cacheIds, true);
                 }
-
-                $refreshData->addCacheIds(RefreshCacheHelper::getCacheIdsForElementQueryIds($matchingQueryIds));
             }
         }
 

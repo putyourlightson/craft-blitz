@@ -10,6 +10,8 @@ use putyourlightson\blitz\models\RefreshDataModel;
 use putyourlightson\blitz\models\SettingsModel;
 use putyourlightson\blitz\models\SiteUriModel;
 use putyourlightson\blitz\records\CacheRecord;
+use putyourlightson\blitz\records\ElementQueryCacheRecord;
+use putyourlightson\blitz\records\ElementQueryRecord;
 use putyourlightson\blitz\services\ClearCacheService;
 use putyourlightson\blitz\services\RefreshCacheService;
 use yii\base\Event;
@@ -154,6 +156,76 @@ test('Refresh jobs synchronously clear and purge only element pages before query
     'expire and generate' => [SettingsModel::REFRESH_MODE_EXPIRE_AND_GENERATE, false],
     'forced clear' => [SettingsModel::REFRESH_MODE_EXPIRE_AND_GENERATE, true],
 ]);
+
+test('Refresh jobs skip later queries only when all linked pages are already covered', function() {
+    $plugin = Blitz::$plugin;
+    $db = Craft::$app->getDb();
+    $transaction = $db->beginTransaction();
+    $previousRefreshMode = $plugin->settings->refreshMode;
+    $plugin->settings->refreshMode = SettingsModel::REFRESH_MODE_CLEAR;
+    $queryLimits = [];
+    $refreshedUris = [];
+    $onQuery = function($event) use (&$queryLimits) {
+        $queryLimits[] = $event->sender->limit;
+    };
+    $onRefresh = function(RefreshCacheEvent $event) use (&$refreshedUris) {
+        $refreshedUris = array_map(fn(SiteUriModel $siteUri) => $siteUri->uri, $event->siteUris);
+    };
+
+    try {
+        CacheRecord::deleteAll();
+        ElementQueryRecord::deleteAll();
+        $entry = createEntry();
+        $generate = $plugin->generateCache;
+        $cacheIds = [];
+        $siteUris = [];
+        foreach (['shared', 'additional', 'unrelated'] as $uri) {
+            $siteUri = createSiteUri($entry->siteId, 'query-coverage/' . $uri);
+            $generate->reset();
+            $generate->options->cachingEnabled = true;
+            $generate->save(createOutput(), $siteUri);
+            $cacheIds[$uri] = CacheRecord::find()->select('id')->where($siteUri->toArray())->scalar();
+            $siteUris[$uri] = $siteUri;
+            expect($plugin->cacheStorage->get($siteUri))->not->toBeNull();
+        }
+
+        $links = [];
+        foreach (range(1000, 1027) as $limit) {
+            $generate->reset();
+            $query = Entry::find()->sectionId($entry->sectionId)->siteId($entry->siteId)->limit($limit);
+            $query->title($limit === 1027 ? 'Unrelated ' . $entry->title : $entry->title);
+            $generate->saveElementQuery($query);
+            $queryId = $generate->generateData->getElementQueryIds()[0];
+            $links[] = [$cacheIds['shared'], $queryId];
+            if ($limit === 1026) {
+                $links[] = [$cacheIds['additional'], $queryId];
+            }
+            if ($limit === 1027) {
+                $links[] = [$cacheIds['unrelated'], $queryId];
+            }
+        }
+        $db->createCommand()->batchInsert(ElementQueryCacheRecord::tableName(), ['cacheId', 'queryId'], $links)->execute();
+
+        $refreshData = new RefreshDataModel();
+        $refreshData->addElementId(Entry::class, $entry->id, [$entry->siteId]);
+        $refreshData->addSourceId(Entry::class, $entry->sectionId);
+        Event::on(ElementQuery::class, ElementQuery::EVENT_BEFORE_PREPARE, $onQuery);
+        $plugin->refreshCache->on(RefreshCacheService::EVENT_AFTER_REFRESH_CACHE, $onRefresh);
+
+        (new RefreshCacheJob(['data' => $refreshData->data]))->execute($plugin->queue);
+
+        expect($queryLimits)->toBe([...range(1000, 1024), 1026, 1027])
+            ->and($refreshedUris)->toBe([$entry->uri, 'query-coverage/additional', 'query-coverage/shared'])
+            ->and($plugin->cacheStorage->get($siteUris['shared']))->toBeNull()
+            ->and($plugin->cacheStorage->get($siteUris['additional']))->toBeNull()
+            ->and($plugin->cacheStorage->get($siteUris['unrelated']))->not->toBeNull();
+    } finally {
+        Event::off(ElementQuery::class, ElementQuery::EVENT_BEFORE_PREPARE, $onQuery);
+        $plugin->refreshCache->off(RefreshCacheService::EVENT_AFTER_REFRESH_CACHE, $onRefresh);
+        $plugin->settings->refreshMode = $previousRefreshMode;
+        $transaction->rollBack();
+    }
+});
 
 test('Before refresh listeners can veto the refresh or remove element URLs', function(bool $veto) {
     $plugin = Blitz::$plugin;
