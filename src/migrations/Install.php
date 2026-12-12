@@ -254,6 +254,7 @@ class Install extends Migration
         $this->createIndex(null, ElementExpiryDateRecord::tableName(), 'expiryDate');
         $this->createIndex(null, ElementQueryRecord::tableName(), 'index', true);
         $this->createIndex(null, ElementQueryRecord::tableName(), 'type');
+        $this->createIndex(null, ElementQueryCacheRecord::tableName(), 'queryId');
         $this->createIndex(null, CacheTagRecord::tableName(), 'tag');
         $this->createIndex(null, IncludeRecord::tableName(), 'index', true);
 

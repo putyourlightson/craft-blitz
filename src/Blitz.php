@@ -119,7 +119,7 @@ class Blitz extends Plugin
     /**
      * @inheritdoc
      */
-    public string $schemaVersion = '5.16.0';
+    public string $schemaVersion = '5.17.0';
 
     /**
      * @inheritdoc
