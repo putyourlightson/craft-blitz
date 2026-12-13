@@ -7,6 +7,7 @@
 
 - Added the “Purge by Site Tag” setting to the Cloudflare purger so each Craft site can be purged independently in a shared zone. When using this setting, avoid server rewrites that serve cached files directly, since they bypass Blitz’s cache tags. ([#935](https://github.com/putyourlightson/craft-blitz/issues/935)).
 - Cache refresh jobs now skip element queries when all of their cached pages are already scheduled for refresh.
+- Improved cache refresh performance when tracked element queries are shared by many cached pages.
 - Cache refresh jobs now update progress less frequently to reduce database writes.
 - Fixed a bug in which cached includes requested via AJAX were rendered on every request.
 - Fixed incorrect CSRF URLs being generated on subdirectory installs.

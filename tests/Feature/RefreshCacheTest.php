@@ -371,7 +371,7 @@ test('Element query type records are loaded once when linked to multiple remaini
 
         expect($records)->toHaveCount(1)
             ->and($records[0]->id)->toBe($queryRecord->id)
-            ->and($records[0]->backtrace)->toBe($backtrace)
+            ->and($records[0]->getOldAttributes())->not->toHaveKey('backtrace')
             ->and(array_filter($models, fn($model) => $model->id !== null))->toHaveCount(1);
 
         $refreshData->addCacheIds($cacheIds);

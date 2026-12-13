@@ -19,10 +19,14 @@ use putyourlightson\blitz\models\RefreshDataModel;
 use putyourlightson\blitz\models\SiteUriModel;
 use putyourlightson\blitz\records\ElementCacheRecord;
 use putyourlightson\blitz\records\ElementFieldCacheRecord;
+use putyourlightson\blitz\records\ElementQueryAttributeRecord;
 use putyourlightson\blitz\records\ElementQueryCacheRecord;
+use putyourlightson\blitz\records\ElementQueryFieldRecord;
 use putyourlightson\blitz\records\ElementQueryRecord;
 use putyourlightson\blitz\records\ElementQuerySiteRecord;
+use putyourlightson\blitz\records\ElementQuerySourceRecord;
 use Throwable;
+use yii\db\Expression;
 use yii\log\Logger;
 
 /**
@@ -173,17 +177,16 @@ class RefreshCacheHelper
     }
 
     /**
-     * Returns element query records of the provided element type using the
-     * provided refresh data. If either attributes or custom fields caused the
-     * elements to change, then only element queries that depend on those
-     * attributes or fields are returned.
+     * Returns the records needed to replay tracked queries for the given element type.
+     * When every element changed through attributes or custom fields, only queries
+     * that depend on those attributes, fields, or dateUpdated are returned.
      *
      * @return ElementQueryRecord[]
      */
     public static function getElementTypeQueryRecords(string $elementType, RefreshDataModel $refreshData): array
     {
-        // Get element query records without eager loading
         $query = ElementQueryRecord::find()
+            ->select(['id', 'type', 'params'])
             ->where(['type' => $elementType]);
 
         $affectedSiteIds = [];
@@ -201,52 +204,38 @@ class RefreshCacheHelper
                 return [];
             }
             $affectedSiteIds[] = BaseDataModel::SITE_ID_ANY;
-            $siteTable = ElementQuerySiteRecord::tableName();
-            $query->innerJoinWith('elementQuerySites', false)
-                ->andWhere([$siteTable . '.siteId' => array_unique($affectedSiteIds)]);
+            $sites = self::elementQueryDependency(ElementQuerySiteRecord::tableName());
+            $query->andWhere(['exists', $sites->andWhere(['siteId' => array_unique($affectedSiteIds)])]);
         }
 
-        // Ignore element queries linked to cache IDs that we already have, or not linked to any cache IDs.
-        $ignoreCacheIds = $refreshData->getCacheIds();
-        $query->innerJoinWith('elementQueryCaches', false)
-            ->andWhere(['not', ['cacheId' => $ignoreCacheIds]]);
+        // Only consider queries linked to at least one cache ID that still needs refreshing.
+        $caches = self::elementQueryDependency(ElementQueryCacheRecord::tableName());
+        $query->andWhere(['exists', $caches->andWhere(['not', ['cacheId' => $refreshData->getCacheIds()]])]);
 
-        // Limit to queries without any sources or with sources in `sourceIds`.
+        // Match any source for unscoped queries, or at least one affected source for scoped queries.
         $sourceIds = $refreshData->getSourceIds($elementType);
-        $query->joinWith('elementQuerySources', false)
-            ->andWhere([
-                'or',
-                ['sourceId' => null],
-                ['sourceId' => $sourceIds],
-            ]);
+        $sources = self::elementQueryDependency(ElementQuerySourceRecord::tableName());
+        $query->andWhere([
+            'or',
+            ['not exists', $sources],
+            ['exists', (clone $sources)->andWhere(['sourceId' => $sourceIds])],
+        ]);
 
         // Only limit the query if every element was changed by attributes and/or fields.
         if ($refreshData->getCombinedIsChangedByAttributesOrFields($elementType)) {
-            $changedAttributes = $refreshData->getCombinedChangedAttributes($elementType);
-            $changedFields = $refreshData->getCombinedChangedFields($elementType);
-
-            // Limit queries to only those with attributes or fields that have changed
-            $query->joinWith('elementQueryAttributes', false)
-                ->joinWith('elementQueryFields', false)
-                ->andWhere([
-                    'or',
-                    // Any date updated attributes should always be included
-                    ['attribute' => ['dateUpdated']],
-                    ['attribute' => $changedAttributes],
-                    ['fieldInstanceUid' => $changedFields],
-                ]);
+            // A save can affect queries that use dateUpdated regardless of which fields changed.
+            $changedAttributes = array_merge(['dateUpdated'], $refreshData->getCombinedChangedAttributes($elementType));
+            $attributes = self::elementQueryDependency(ElementQueryAttributeRecord::tableName());
+            $fields = self::elementQueryDependency(ElementQueryFieldRecord::tableName());
+            $query->andWhere([
+                'or',
+                ['exists', $attributes->andWhere(['attribute' => array_unique($changedAttributes)])],
+                ['exists', $fields->andWhere(['fieldInstanceUid' => $refreshData->getCombinedChangedFields($elementType)])],
+            ]);
         }
 
-        // Deduplicate IDs before loading full records, which may contain large backtraces.
-        $queryIds = $query
-            ->select([ElementQueryRecord::tableName() . '.id'])
-            ->distinct();
-
         /** @var ElementQueryRecord[] */
-        return ElementQueryRecord::find()
-            ->where(['id' => $queryIds])
-            ->orderBy(['id' => SORT_ASC])
-            ->all();
+        return $query->orderBy(['id' => SORT_ASC])->all();
     }
 
     /**
@@ -437,5 +426,16 @@ class RefreshCacheHelper
         }
 
         return $elementQuery;
+    }
+
+    /**
+     * Checks for a matching dependency without multiplying rows in the candidate query.
+     */
+    private static function elementQueryDependency(string $table): Query
+    {
+        return (new Query())
+            ->select(new Expression('1'))
+            ->from($table)
+            ->where('[[queryId]] = ' . ElementQueryRecord::tableName() . '.[[id]]');
     }
 }
