@@ -75,6 +75,7 @@ class CacheTagsService extends Component
     {
         $values = [];
         $tags = is_string($tags) ? StringHelper::split($tags) : $tags;
+        $tags = array_unique($tags);
 
         foreach ($tags as $tag) {
             $values[] = [$cacheId, $tag];

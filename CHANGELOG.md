@@ -13,6 +13,7 @@
 - Fixed incorrect CSRF URLs being generated on subdirectory installs.
 - Fixed file rewrites missing cached includes when URLs with query strings are cached as the same page.
 - Fixed a bug in which refreshing the cache for many elements could generate an excessively large database query.
+- Fixed a bug in which duplicate cache tags could prevent tags from being saved for a page.
 
 ## 5.16.2 - 2026-12-07
 
