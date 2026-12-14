@@ -39,7 +39,8 @@ use yii\log\Logger;
  */
 class RefreshCacheHelper
 {
-    private const ELEMENT_QUERY_ID_BATCH_SIZE = 1000;
+    private const ELEMENT_CACHE_BATCH_SIZE = 500;
+    private const ELEMENT_QUERY_ID_BATCH_SIZE = 500;
 
     /**
      * Updates moved entries’ and descendants’ URIs before resolving the URLs to refresh.
@@ -151,29 +152,49 @@ class RefreshCacheHelper
 
         $table = ElementCacheRecord::tableName();
         $fieldTable = ElementFieldCacheRecord::tableName();
-        $condition = ['or'];
-        foreach ($elementIds as $elementId) {
-            $elementCondition = ['and', [$table . '.elementId' => $elementId]];
-            $siteIds = $refreshData->getElementSiteIds($elementType, $elementId);
-            if ($siteIds !== null) {
-                $siteIds = array_merge([BaseDataModel::SITE_ID_ANY], $siteIds);
-                $elementCondition[] = [$table . '.siteId' => $siteIds];
-            }
-            if ($refreshData->getIsChangedByFields($elementType, $elementId)) {
-                $elementCondition[] = ['fieldInstanceUid' => $refreshData->getChangedFields($elementType, $elementId)];
+        $cacheIds = [];
+
+        // Batch by element ID to bound the number of OR branches even when every filter differs.
+        foreach (array_chunk($elementIds, self::ELEMENT_CACHE_BATCH_SIZE) as $batch) {
+            $groups = [];
+            foreach ($batch as $elementId) {
+                $filters = [];
+                $siteIds = $refreshData->getElementSiteIds($elementType, $elementId);
                 if ($siteIds !== null) {
-                    $elementCondition[] = [$fieldTable . '.siteId' => $siteIds];
+                    $siteIds[] = BaseDataModel::SITE_ID_ANY;
+                    sort($siteIds, SORT_NUMERIC);
+                    $filters[$table . '.siteId'] = $siteIds;
                 }
+                if ($refreshData->getIsChangedByFields($elementType, $elementId)) {
+                    $changedFields = $refreshData->getChangedFields($elementType, $elementId);
+                    sort($changedFields, SORT_STRING);
+                    $filters['fieldInstanceUid'] = $changedFields;
+                    if ($siteIds !== null) {
+                        $filters[$fieldTable . '.siteId'] = $siteIds;
+                    }
+                }
+                $key = serialize($filters);
+                $groups[$key]['filters'] = $filters;
+                $groups[$key]['elementIds'][] = $elementId;
             }
-            $condition[] = $elementCondition;
+
+            $condition = ['or'];
+            foreach ($groups as $group) {
+                $condition[] = [$table . '.elementId' => $group['elementIds']] + $group['filters'];
+            }
+
+            $ids = ElementCacheRecord::find()
+                ->select($table . '.cacheId')
+                ->where($condition)
+                ->joinWith('elementFieldCaches', false)
+                ->groupBy($table . '.cacheId')
+                ->column();
+            foreach ($ids as $id) {
+                $cacheIds[$id] = $id;
+            }
         }
 
-        return ElementCacheRecord::find()
-            ->select(ElementCacheRecord::tableName() . '.cacheId')
-            ->where($condition)
-            ->joinWith('elementFieldCaches', false)
-            ->groupBy(ElementCacheRecord::tableName() . '.cacheId')
-            ->column();
+        return array_values($cacheIds);
     }
 
     /**

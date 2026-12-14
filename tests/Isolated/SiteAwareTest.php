@@ -150,6 +150,44 @@ test('SiteAware legacy rows and legacy refresh jobs remain conservative', functi
     expect($legacy->getElementSiteIds(Entry::class, $this->entry->id))->toBeNull();
 });
 
+test('SiteAware batched cache lookups preserve mixed site and field filters', function() {
+    $unscoped = createEntry();
+    $fieldOnly = createEntry();
+    $fieldOnlyOther = Entry::find()->id($fieldOnly->id)->siteId($this->otherSiteId)->status(null)->one();
+    $entryCacheId = siteAwareCache($this->entry, 'site-aware/batch-entry');
+    $otherCacheId = siteAwareCache($this->other, 'site-aware/batch-other');
+    $unscopedCacheId = siteAwareCache($unscoped, 'site-aware/batch-unscoped');
+    $fieldCacheId = siteAwareCache($fieldOnly, 'site-aware/batch-field', field: 'plainText');
+    siteAwareCache($fieldOnly, 'site-aware/batch-untracked');
+    siteAwareCache($fieldOnlyOther, 'site-aware/batch-other-field', field: 'plainText');
+    $legacyCacheId = siteAwareCache($fieldOnlyOther, 'site-aware/batch-legacy', field: 'plainText');
+    foreach ([ElementCacheRecord::tableName(), ElementFieldCacheRecord::tableName()] as $table) {
+        Craft::$app->getDb()->createCommand()->update($table, ['siteId' => BaseDataModel::SITE_ID_ANY], ['cacheId' => $legacyCacheId])->execute();
+    }
+
+    // Link one cached page to elements that will be looked up in separate batches.
+    $generate = Blitz::$plugin->generateCache;
+    $generate->reset();
+    $generate->addElement($this->entry);
+    $generate->addElement($fieldOnly);
+    $generate->generateData->addElementTrackField($fieldOnly, 'plainText');
+    $sharedUri = createSiteUri($this->entry->siteId, 'site-aware/batch-shared');
+    $generate->save('Shared dependencies', $sharedUri);
+    $sharedCacheId = (int)CacheRecord::find()->select(['id'])->where($sharedUri->toArray())->scalar();
+
+    $data = new RefreshDataModel();
+    $data->addElementId(Entry::class, $this->entry->id, [$this->entry->siteId]);
+    $data->addElementId(Entry::class, $unscoped->id);
+    $data->addElementIds(Entry::class, range(-500, -1));
+    $data->addElementId(Entry::class, $fieldOnly->id, [$fieldOnly->siteId]);
+    $data->addChangedFieldHandle($fieldOnly, 'plainText');
+    $data->addIsChangedByFields($fieldOnly, true);
+
+    $cacheIds = array_map('intval', RefreshCacheHelper::getElementCacheIds(Entry::class, $data));
+    expect($cacheIds)->toEqualCanonicalizing([$entryCacheId, $unscopedCacheId, $fieldCacheId, $legacyCacheId, $sharedCacheId])
+        ->not->toContain($otherCacheId);
+});
+
 test('SiteAware translated field saves and the refresh job exclude untouched variants', function() {
     $field = $this->entry->getFieldLayout()->getFieldByHandle('plainText');
     $method = $field->translationMethod;
