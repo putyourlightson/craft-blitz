@@ -36,5 +36,5 @@ jobs:
           ini-values: post_max_size=256M, max_execution_time=180, memory_limit=512M
           tools: composer:v2
       - name: Install Composer dependencies
-        run: composer install --no-interaction --no-ansi --no-progress
+        run: composer install --no-interaction --no-ansi --no-progress --no-blocking
       - run: ${{ matrix.actions.run }}
