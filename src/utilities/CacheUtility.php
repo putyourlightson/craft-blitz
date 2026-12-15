@@ -47,7 +47,7 @@ class CacheUtility extends Utility
         return Craft::$app->getView()->renderTemplate('blitz/_utilities/cache', [
             'driverHtml' => Blitz::$plugin->cacheStorage->getUtilityHtml(),
             'actions' => self::getActions(),
-            'tagSuggestions' => self::getTagSuggestions(),
+            'tags' => Blitz::$plugin->cacheTags->getAllTags(),
         ]);
     }
 
@@ -136,28 +136,5 @@ class CacheUtility extends Utility
         ];
 
         return $actions;
-    }
-
-    /**
-     * Returns tag suggestions.
-     */
-    public static function getTagSuggestions(): array
-    {
-        $tags = Blitz::$plugin->cacheTags->getAllTags();
-
-        $data = [];
-
-        foreach ($tags as $tag) {
-            $data[] = [
-                'name' => $tag,
-            ];
-        }
-
-        return [
-            [
-                'label' => Craft::t('blitz', 'Tags'),
-                'data' => $data,
-            ],
-        ];
     }
 }

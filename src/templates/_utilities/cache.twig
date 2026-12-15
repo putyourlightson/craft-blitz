@@ -47,20 +47,19 @@
                             first: true,
                         }) }}
                     {% elseif action.id == 'refresh-tagged' %}
-                        {{ forms.editableTableField({
+                        {{ forms.selectizeField({
+                            label: 'Tags'|t('blitz'),
                             name: 'tags',
                             id: 'tags',
-                            cols: [{
-                                type: 'singleline',
-                                heading: 'Tags'|t('blitz'),
-                                placeholder: 'tag-name',
-                                suggestions: tagSuggestions,
-                                code: true,
-                            }],
-                            addRowLabel: "Add a Tag"|t('blitz'),
-                            allowAdd: true,
-                            allowDelete: true,
-                            allowReorder: true,
+                            options: tags|sort|map(tag => {label: tag, value: tag}),
+                            multi: true,
+                            required: true,
+                            inputAttributes: {required: true},
+                            selectizeOptions: {
+                                create: true,
+                                createOnBlur: true,
+                                delimiter: '\n',
+                            },
                             first: true,
                         }) }}
                     {% endif %}
