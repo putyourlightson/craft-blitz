@@ -1,6 +1,6 @@
 # Release Notes for Blitz
 
-## 4.25.2 - Unreleased
+## 4.25.2 - 2026-12-15
 
 - Fixed incorrect CSRF URLs being generated on subdirectory installs.
 - Fixed a bug in which refreshing the cache for many elements could generate an excessively large database query.
