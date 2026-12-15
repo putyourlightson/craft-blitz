@@ -648,6 +648,15 @@ class Blitz extends Plugin
                         'blitz:generate' => [
                             'label' => Craft::t('blitz', 'Generate cache'),
                         ],
+                        'blitz:generate-site' => [
+                            'label' => Craft::t('blitz', 'Generate site cache'),
+                        ],
+                        'blitz:generate-urls' => [
+                            'label' => Craft::t('blitz', 'Generate cached URLs'),
+                        ],
+                        'blitz:generate-tagged' => [
+                            'label' => Craft::t('blitz', 'Generate tagged cache'),
+                        ],
                         'blitz:deploy' => [
                             'label' => Craft::t('blitz', 'Remote deploy'),
                         ],

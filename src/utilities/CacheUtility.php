@@ -60,6 +60,13 @@ class CacheUtility extends Utility
     public static function getActions(bool $showAll = false): array
     {
         $actions = [];
+        $siteOptions = [];
+
+        if (Craft::$app->getIsMultiSite()) {
+            foreach (Craft::$app->getSites()->getAllSites() as $site) {
+                $siteOptions[$site->id] = $site->name;
+            }
+        }
 
         $actions[] = [
             'id' => 'clear',
@@ -77,6 +84,27 @@ class CacheUtility extends Utility
             'id' => 'generate',
             'label' => Craft::t('blitz', 'Generate Cache'),
             'instructions' => Craft::t('blitz', 'Generates all cacheable pages.'),
+        ];
+
+        if ($siteOptions) {
+            $actions[] = [
+                'id' => 'generate-site',
+                'label' => Craft::t('blitz', 'Generate Site Cache'),
+                'instructions' => Craft::t('blitz', 'Generates all cacheable pages in the provided site.'),
+                'options' => $siteOptions,
+            ];
+        }
+
+        $actions[] = [
+            'id' => 'generate-urls',
+            'label' => Craft::t('blitz', 'Generate Cached URLs'),
+            'instructions' => Craft::t('blitz', 'Generates cacheable pages with the provided URLs (the `*` wildcard is supported).'),
+        ];
+
+        $actions[] = [
+            'id' => 'generate-tagged',
+            'label' => Craft::t('blitz', 'Generate Tagged Cache'),
+            'instructions' => Craft::t('blitz', 'Generates cacheable pages with the provided tags.'),
         ];
 
         if ($showAll || Blitz::$plugin->cachePurger->isDummy === false) {
@@ -107,19 +135,12 @@ class CacheUtility extends Utility
             'instructions' => Craft::t('blitz', 'Refreshes pages that have expired since they were cached.'),
         ];
 
-        if (Craft::$app->getIsMultiSite()) {
-            $options = [];
-            $sites = Craft::$app->getSites()->getAllSites();
-
-            foreach ($sites as $site) {
-                $options[$site->id] = $site->name;
-            }
-
+        if ($siteOptions) {
             $actions[] = [
                 'id' => 'refresh-site',
                 'label' => Craft::t('blitz', 'Refresh Site Cache'),
                 'instructions' => Craft::t('blitz', 'Refreshes all pages in the provided site.'),
-                'options' => $options,
+                'options' => $siteOptions,
             ];
         }
 

@@ -5,9 +5,10 @@
 > [!NOTE]
 > Refresh the Blitz cache after updating for fixes to take effect.
 
+- Added “Generate Site Cache”, “Generate Cached URLs”, and “Generate Tagged Cache” actions to the Blitz Cache utility.
 - Added a searchable tag picker to the “Refresh Tagged Cache” action. You can select tracked tags or enter them manually ([#888](https://github.com/putyourlightson/craft-blitz/issues/888)).
 - Added the “Purge by Site Tag” setting to the Cloudflare purger so each Craft site can be purged independently in a shared zone. When using this setting, avoid server rewrites that serve cached files directly, since they bypass Blitz’s cache tags. ([#935](https://github.com/putyourlightson/craft-blitz/issues/935)).
-- Improved cache generation performance for pages that eager-load fields with `with()` ([#942](https://github.com/putyourlightson/craft-blitz/pull/942)).
+- Improved cache generation performance for pages that eager-load fields using `with()` ([#942](https://github.com/putyourlightson/craft-blitz/pull/942)).
 - Improved cache refresh performance when tracked element queries are shared by many cached pages.
 - Cache refresh jobs now skip element queries when all of their cached pages are already scheduled for refresh.
 - Cache refresh jobs now update progress less frequently to reduce database writes.

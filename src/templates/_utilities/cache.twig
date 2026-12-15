@@ -11,9 +11,13 @@
     },
 } %}
 
-{% set rows = [] %}
+{% set actionForms = {} %}
+{% set scopedForms = {generate: [], refresh: []} %}
 {% for action in actions %}
     {% if currentUser.can('blitz:' ~ action.id) %}
+        {% set actionParts = action.id|split('-', 2) %}
+        {% set group = actionParts[0] %}
+        {% set scope = actionParts[1] ?? null %}
         {% set form %}
             <div style="margin: 10px 0;">
                 <form class="utility" method="post" accept-charset="UTF-8">
@@ -23,17 +27,17 @@
 
                     <p class="light">{{ action.instructions|t('blitz') }}</p>
 
-                    {% if action.id == 'refresh-site' %}
+                    {% if scope == 'site' %}
                         {{ forms.selectField({
                             name: 'siteId',
-                            id: 'siteId',
+                            id: group == 'refresh' ? 'siteId' : 'generate-site-id',
                             options: action.options,
                             first: true,
                         }) }}
-                    {% elseif action.id == 'refresh-urls' %}
+                    {% elseif scope == 'urls' %}
                         {{ forms.editableTableField({
                             name: 'urls',
-                            id: 'urls',
+                            id: group == 'refresh' ? 'urls' : 'generate-urls',
                             cols: [{
                                 type: 'singleline',
                                 heading: 'URLs'|t('blitz'),
@@ -46,11 +50,11 @@
                             allowReorder: true,
                             first: true,
                         }) }}
-                    {% elseif action.id == 'refresh-tagged' %}
+                    {% elseif scope == 'tagged' %}
                         {{ forms.selectizeField({
                             label: 'Tags'|t('blitz'),
                             name: 'tags',
-                            id: 'tags',
+                            id: group == 'refresh' ? 'tags' : 'generate-tags',
                             options: tags|sort|map(tag => {label: tag, value: tag}),
                             multi: true,
                             required: true,
@@ -69,11 +73,62 @@
             </div>
         {% endset %}
 
-        {% set rows = rows|merge([{
-            form: form,
-        }]) %}
+        {% if scope and scopedForms[group] is defined %}
+            {% set scopedForms = scopedForms|merge({(group): scopedForms[group]|merge([form])}) %}
+        {% else %}
+            {% set actionForms = actionForms|merge({(action.id): form}) %}
+        {% endif %}
     {% endif %}
 {% endfor %}
+
+{% set disclosureLabels = {
+    generate: 'More generation options'|t('blitz'),
+    refresh: 'More refresh options'|t('blitz'),
+} %}
+
+{% set rows = [] %}
+{% for action in actions %}
+    {% set scopedActionForms = scopedForms[action.id] ?? [] %}
+    {% if actionForms[action.id] is defined or scopedActionForms %}
+        {% set form %}
+            {{ actionForms[action.id] ?? '' }}
+            {% if scopedActionForms %}
+                {% set optionsId = action.id ~ '-options' %}
+                {% embed '_includes/disclosure-toggle' with {
+                    controls: 'blitz-' ~ optionsId,
+                    state: 'collapsed',
+                    attributes: {class: 'btn small mb-m'},
+                } %}
+                    {% block content %}
+                        <span class="cp-icon puny" aria-hidden="true">{{ iconSvg('angle-down') }}</span>
+                        {{ disclosureLabels[action.id] }}
+                    {% endblock %}
+                {% endembed %}
+                <div id="blitz-{{ optionsId }}" class="blitz-cache-options" data-state="collapsed">
+                    {{ forms.editableTableField({
+                        name: optionsId,
+                        id: optionsId,
+                        cols: {form: {type: 'html'}},
+                        rows: scopedActionForms|map(form => {form: form}),
+                        staticRows: true,
+                    }) }}
+                </div>
+            {% endif %}
+        {% endset %}
+        {% set rows = rows|merge([{form: form}]) %}
+    {% endif %}
+{% endfor %}
+
+{% css %}
+    .blitz-cache-options[data-state="collapsed"] {
+        display: none;
+    }
+
+    #generate-options,
+    #refresh-options {
+        border: 0;
+    }
+{% endcss %}
 
 {% if rows|length %}
     {{ forms.editableTableField({

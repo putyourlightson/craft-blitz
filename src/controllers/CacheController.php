@@ -11,6 +11,7 @@ use craft\helpers\StringHelper;
 use craft\web\Controller;
 use craft\web\View;
 use putyourlightson\blitz\Blitz;
+use putyourlightson\blitz\helpers\SiteUriHelper;
 use putyourlightson\blitz\models\SiteUriModel;
 use yii\web\ForbiddenHttpException;
 use yii\web\Response;
@@ -114,6 +115,57 @@ class CacheController extends Controller
         Blitz::$plugin->cacheGenerator->generateAll();
 
         return $this->getSuccessResponse('Blitz cache successfully queued for generation.');
+    }
+
+    /**
+     * Generates the cache for a site.
+     */
+    public function actionGenerateSite(): ?Response
+    {
+        $siteId = filter_var(Craft::$app->getRequest()->getParam('siteId'), FILTER_VALIDATE_INT);
+
+        if (!$siteId || !Craft::$app->getSites()->getSiteById($siteId)) {
+            return $this->getFailureResponse('A valid site ID must be provided.');
+        }
+
+        return $this->generateSiteUris(
+            SiteUriHelper::getSiteUrisForSiteWithCustomSiteUris($siteId),
+            'Site successfully queued for generation.',
+        );
+    }
+
+    /**
+     * Generates the cache for the provided URLs.
+     */
+    public function actionGenerateUrls(): ?Response
+    {
+        $urls = $this->normalizeArguments(Craft::$app->getRequest()->getParam('urls'));
+
+        if (empty($urls)) {
+            return $this->getFailureResponse('At least one URL must be provided.');
+        }
+
+        return $this->generateSiteUris(
+            SiteUriHelper::getSiteUrisFromUrls($urls),
+            'Cached URLs successfully queued for generation.',
+        );
+    }
+
+    /**
+     * Generates the cache for pages with the provided tags.
+     */
+    public function actionGenerateTagged(): ?Response
+    {
+        $tags = $this->normalizeArguments(Craft::$app->getRequest()->getParam('tags'));
+
+        if (empty($tags)) {
+            return $this->getFailureResponse('At least one tag must be provided.');
+        }
+
+        return $this->generateSiteUris(
+            SiteUriHelper::getSiteUrisFromTags($tags),
+            'Tagged cache successfully queued for generation.',
+        );
     }
 
     /**
@@ -225,6 +277,22 @@ class CacheController extends Controller
         Blitz::$plugin->refreshCache->refreshSiteUris([$siteUri], forceClear: true);
 
         return $this->getSuccessResponse('Cached page successfully refreshed.');
+    }
+
+    /**
+     * Queues the cache for generation for the provided site URIs.
+     *
+     * @param SiteUriModel[] $siteUris
+     */
+    private function generateSiteUris(array $siteUris, string $message): ?Response
+    {
+        if (!Blitz::$plugin->settings->cachingEnabled) {
+            return $this->getFailureResponse('Blitz caching is disabled.');
+        }
+
+        Blitz::$plugin->cacheGenerator->generateUris($siteUris);
+
+        return $this->getSuccessResponse($message);
     }
 
     /**
