@@ -465,8 +465,10 @@ class RefreshCacheService extends Component
             $this->releaseJobs();
 
             Blitz::$plugin->clearCache->clearAll();
-            Blitz::$plugin->flushCache->flushAll(true);
+
+            // URL-based purgers still need the cache records, including those for deleted pages.
             Blitz::$plugin->cachePurger->purgeAll();
+            Blitz::$plugin->flushCache->flushAll(true);
         }
 
         if (Blitz::$plugin->settings->shouldExpireOnRefresh()) {

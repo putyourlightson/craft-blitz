@@ -27,6 +27,8 @@ use yii\log\Logger;
  */
 class RefreshCacheHelper
 {
+    private const ELEMENT_CACHE_BATCH_SIZE = 500;
+
     /**
      * Returns cache IDs for an element type using the provided refresh data.
      * If one or more custom fields caused the elements to change, then only
@@ -37,36 +39,52 @@ class RefreshCacheHelper
     public static function getElementCacheIds(string $elementType, RefreshDataModel $refreshData): array
     {
         $elementIds = $refreshData->getElementIds($elementType);
-        $tableColumn = ElementCacheRecord::tableName() . '.elementId';
-        $condition = [$tableColumn => $elementIds];
+        $table = ElementCacheRecord::tableName();
+        $cacheIds = [];
+        $filterByFields = $refreshData->getCombinedIsChangedByFields($elementType);
 
-        if ($refreshData->getCombinedIsChangedByFields($elementType)) {
-            $condition = ['or'];
-            $elementIdsNotChangedByFields = [];
+        // Bound the size of the query even when every element has different changed fields.
+        foreach (array_chunk($elementIds, self::ELEMENT_CACHE_BATCH_SIZE) as $batch) {
+            $condition = [$table . '.elementId' => $batch];
 
-            foreach ($elementIds as $elementId) {
-                $isChangedByFields = $refreshData->getIsChangedByFields($elementType, $elementId);
-                if ($isChangedByFields) {
-                    $changedFields = $refreshData->getChangedFields($elementType, $elementId);
-                    $condition[] = [
-                        'and',
-                        [$tableColumn => $elementId],
-                        ['fieldId' => $changedFields],
-                    ];
-                } else {
-                    $elementIdsNotChangedByFields[] = $elementId;
+            if ($filterByFields) {
+                $groups = [];
+
+                foreach ($batch as $elementId) {
+                    $changedFields = null;
+                    if ($refreshData->getIsChangedByFields($elementType, $elementId)) {
+                        $changedFields = $refreshData->getChangedFields($elementType, $elementId);
+                        sort($changedFields, SORT_NUMERIC);
+                    }
+
+                    $key = serialize($changedFields);
+                    $groups[$key]['fields'] = $changedFields;
+                    $groups[$key]['elementIds'][] = $elementId;
+                }
+
+                $condition = ['or'];
+                foreach ($groups as $group) {
+                    $elementCondition = [$table . '.elementId' => $group['elementIds']];
+                    if ($group['fields'] !== null) {
+                        $elementCondition['fieldId'] = $group['fields'];
+                    }
+                    $condition[] = $elementCondition;
                 }
             }
 
-            $condition[] = [$tableColumn => $elementIdsNotChangedByFields];
+            $ids = ElementCacheRecord::find()
+                ->select($table . '.cacheId')
+                ->where($condition)
+                ->joinWith('elementFieldCaches', false)
+                ->groupBy($table . '.cacheId')
+                ->column();
+
+            foreach ($ids as $id) {
+                $cacheIds[$id] = $id;
+            }
         }
 
-        return ElementCacheRecord::find()
-            ->select(ElementCacheRecord::tableName() . '.cacheId')
-            ->where($condition)
-            ->joinWith('elementFieldCaches', false)
-            ->groupBy(ElementCacheRecord::tableName() . '.cacheId')
-            ->column();
+        return array_values($cacheIds);
     }
 
     /**

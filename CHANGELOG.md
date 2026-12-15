@@ -1,5 +1,12 @@
 # Release Notes for Blitz
 
+## 4.25.2 - Unreleased
+
+- Fixed incorrect CSRF URLs being generated on subdirectory installs.
+- Fixed a bug in which refreshing the cache for many elements could generate an excessively large database query.
+- Fixed a bug in which duplicate cache tags could prevent tags from being saved for a page.
+- Fixed a bug in which a full cache refresh could remove cache records before URL-based purgers could use them, leaving stale pages cached on the CDN.
+
 ## 4.25.1 - 2026-12-08
 
 - Fixed a security issue that could cause CloudFront to replay Craft session cookies from cached pages. If you use CloudFront, invalidate its cache after updating.
