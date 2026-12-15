@@ -170,6 +170,46 @@ test('Element cache record is saved with eager-loaded custom fields', function()
         ->toHaveRecordCount(1, ['elementId' => $entry->id]);
 });
 
+test('Multiple eager-loaded custom fields are loaded and tracked for every entry', function(string|array $with) {
+    $relatedEntry = createEntry();
+    $customFields = [
+        'relatedTo' => [$relatedEntry->id],
+        'matrix' => [
+            [
+                'type' => 'test',
+                'fields' => [
+                    'relatedTo' => [$relatedEntry->id],
+                ],
+            ],
+        ],
+    ];
+    $firstEntry = createEntry(customFields: $customFields);
+    $secondEntry = createEntry(customFields: $customFields);
+
+    $entries = Entry::find()->id([$firstEntry->id, $secondEntry->id])->with($with)->all();
+    expect($entries)->toHaveCount(2);
+
+    Blitz::$plugin->generateCache->save(createOutput(), createSiteUri());
+
+    foreach ($entries as $entry) {
+        expect($entry->getEagerLoadedElements('relatedTo')?->first()?->id)->toBe($relatedEntry->id)
+            ->and($entry->getEagerLoadedElements('matrix'))->toHaveCount(1);
+
+        foreach (['relatedTo', 'matrix'] as $handle) {
+            $fieldInstanceUid = FieldHelper::getFieldInstanceUidForElement($entry, $handle);
+            expect($fieldInstanceUid)->not->toBeNull();
+            expect(ElementFieldCacheRecord::class)->toHaveRecordCount(1, [
+                'elementId' => $entry->id,
+                'siteId' => $entry->siteId,
+                'fieldInstanceUid' => $fieldInstanceUid,
+            ]);
+        }
+    }
+})->with([
+    'string' => ['relatedTo, matrix'],
+    'array' => [['relatedTo', 'matrix']],
+]);
+
 test('Element cache record is saved with nested eager-loaded custom fields', function() {
     $childEntry = createEntryWithRelationship();
     $entry = createEntryWithRelationship([$childEntry]);

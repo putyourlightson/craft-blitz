@@ -146,9 +146,17 @@ class GenerateCacheService extends Component
             function(PopulateElementsEvent $event) {
                 if (Craft::$app->getResponse()->getIsOk()) {
                     $elementQuery = $event->sender;
+                    $planHandles = [];
+                    if ($elementQuery->with) {
+                        $plans = Craft::$app->getElements()->createEagerLoadingPlans($elementQuery->with);
+                        foreach ($plans as $plan) {
+                            $planHandles[$plan->handle] = true;
+                        }
+                    }
+
                     foreach ($event->elements as $element) {
                         // Add eager-loaded fields since they will be accessed directly on the element
-                        $this->addEagerLoadedFields($element, $elementQuery);
+                        $this->addEagerLoadedFields($element, $planHandles);
                     }
                 }
             }
@@ -726,22 +734,12 @@ class GenerateCacheService extends Component
     /**
      * Adds eager-loaded fields to an element recursively.
      * https://github.com/putyourlightson/craft-blitz/issues/657
+     *
+     * @param array<string, true> $planHandles
      */
-    private function addEagerLoadedFields(ElementInterface $element, ?ElementQuery $elementQuery): void
+    private function addEagerLoadedFields(ElementInterface $element, array $planHandles): void
     {
         $fieldHandles = array_keys(CustomFieldBehavior::$fieldHandles);
-
-        // Create the eager-loading plans once, rather than for every field handle.
-        $planHandles = [];
-        if ($elementQuery && $elementQuery->with) {
-            $plans = Craft::$app->getElements()->createEagerLoadingPlans($elementQuery->with);
-            if (is_string($elementQuery->with)) {
-                $elementQuery->with = [$elementQuery->with];
-            }
-            foreach ($plans as $plan) {
-                $planHandles[$plan->handle] = true;
-            }
-        }
 
         foreach ($fieldHandles as $handle) {
             if ($element->hasEagerLoadedElements($handle)) {
@@ -749,7 +747,7 @@ class GenerateCacheService extends Component
                 $eagerLoadedElements = $element->getEagerLoadedElements($handle);
 
                 foreach ($eagerLoadedElements as $eagerLoadedElement) {
-                    $this->addEagerLoadedFields($eagerLoadedElement, $elementQuery);
+                    $this->addEagerLoadedFields($eagerLoadedElement, $planHandles);
                 }
             } elseif (isset($planHandles[$handle])) {
                 $this->generateData->addElementTrackField($element, $handle);
