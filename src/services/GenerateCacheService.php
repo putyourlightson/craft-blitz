@@ -731,6 +731,18 @@ class GenerateCacheService extends Component
     {
         $fieldHandles = array_keys(CustomFieldBehavior::$fieldHandles);
 
+        // Create the eager-loading plans once, rather than for every field handle.
+        $planHandles = [];
+        if ($elementQuery && $elementQuery->with) {
+            $plans = Craft::$app->getElements()->createEagerLoadingPlans($elementQuery->with);
+            if (is_string($elementQuery->with)) {
+                $elementQuery->with = [$elementQuery->with];
+            }
+            foreach ($plans as $plan) {
+                $planHandles[$plan->handle] = true;
+            }
+        }
+
         foreach ($fieldHandles as $handle) {
             if ($element->hasEagerLoadedElements($handle)) {
                 $this->generateData->addElementTrackField($element, $handle);
@@ -739,16 +751,8 @@ class GenerateCacheService extends Component
                 foreach ($eagerLoadedElements as $eagerLoadedElement) {
                     $this->addEagerLoadedFields($eagerLoadedElement, $elementQuery);
                 }
-            } elseif ($elementQuery && $elementQuery->with) {
-                $plans = Craft::$app->getElements()->createEagerLoadingPlans($elementQuery->with);
-                if (is_string($elementQuery->with)) {
-                    $elementQuery->with = [$elementQuery->with];
-                }
-                foreach ($plans as $plan) {
-                    if ($plan->handle === $handle) {
-                        $this->generateData->addElementTrackField($element, $handle);
-                    }
-                }
+            } elseif (isset($planHandles[$handle])) {
+                $this->generateData->addElementTrackField($element, $handle);
             }
         }
     }
