@@ -1,5 +1,9 @@
 # Release Notes for Blitz
 
+## 5.17.1 - 2026-12-17
+
+- Fixed a dependency issue that could cause warnings in composer. ([#943](https://github.com/putyourlightson/craft-blitz/issues/943))
+
 ## 5.17.0 - 2026-12-15
 
 > [!NOTE]
