@@ -8,9 +8,9 @@ use Mockery\MockInterface;
 use nystudio107\seomatic\seoelements\SeoEntry;
 use nystudio107\seomatic\Seomatic;
 use nystudio107\seomatic\services\MetaBundles;
-use putyourlightson\blitz\Blitz;
-use putyourlightson\blitz\drivers\integrations\SeomaticIntegration;
-use putyourlightson\blitz\services\RefreshCacheService;
+use PutYourLightsOn\Blitz\Blitz;
+use PutYourLightsOn\Blitz\Drivers\Integrations\SeomaticIntegration;
+use PutYourLightsOn\Blitz\Services\RefreshCacheService;
 
 beforeEach(function() {
     if (!integrationIsActive(SeomaticIntegration::class)) {

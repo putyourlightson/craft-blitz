@@ -2,18 +2,18 @@
 
 use craft\elements\db\ElementQuery;
 use craft\elements\Entry;
-use putyourlightson\blitz\Blitz;
-use putyourlightson\blitz\drivers\purgers\BaseCachePurger;
-use putyourlightson\blitz\events\RefreshCacheEvent;
-use putyourlightson\blitz\jobs\RefreshCacheJob;
-use putyourlightson\blitz\models\RefreshDataModel;
-use putyourlightson\blitz\models\SettingsModel;
-use putyourlightson\blitz\models\SiteUriModel;
-use putyourlightson\blitz\records\CacheRecord;
-use putyourlightson\blitz\records\ElementQueryCacheRecord;
-use putyourlightson\blitz\records\ElementQueryRecord;
-use putyourlightson\blitz\services\ClearCacheService;
-use putyourlightson\blitz\services\RefreshCacheService;
+use PutYourLightsOn\Blitz\Blitz;
+use PutYourLightsOn\Blitz\Drivers\Purgers\BaseCachePurger;
+use PutYourLightsOn\Blitz\Events\RefreshCacheEvent;
+use PutYourLightsOn\Blitz\Jobs\RefreshCacheJob;
+use PutYourLightsOn\Blitz\Models\RefreshDataModel;
+use PutYourLightsOn\Blitz\Models\SettingsModel;
+use PutYourLightsOn\Blitz\Models\SiteUriModel;
+use PutYourLightsOn\Blitz\Records\CacheRecord;
+use PutYourLightsOn\Blitz\Records\ElementQueryCacheRecord;
+use PutYourLightsOn\Blitz\Records\ElementQueryRecord;
+use PutYourLightsOn\Blitz\Services\ClearCacheService;
+use PutYourLightsOn\Blitz\Services\RefreshCacheService;
 use yii\base\Event;
 
 beforeEach(function() {

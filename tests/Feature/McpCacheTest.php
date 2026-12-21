@@ -9,10 +9,10 @@ use Mcp\Capability\Discovery\DocBlockParser;
 use Mcp\Capability\Discovery\SchemaGenerator;
 use Mcp\Capability\Registry\ToolReference;
 use Mcp\Exception\ToolCallException;
-use putyourlightson\blitz\Blitz;
-use putyourlightson\blitz\drivers\generators\BaseCacheGenerator;
-use putyourlightson\blitz\mcp\CacheTools;
-use putyourlightson\blitz\services\RefreshCacheService;
+use PutYourLightsOn\Blitz\Blitz;
+use PutYourLightsOn\Blitz\Drivers\Generators\BaseCacheGenerator;
+use PutYourLightsOn\Blitz\Mcp\CacheTools;
+use PutYourLightsOn\Blitz\Services\RefreshCacheService;
 
 beforeEach(function() {
     if (!class_exists(\craft\services\Mcp::class)) {
@@ -113,7 +113,7 @@ namespace craft\base {
 namespace {
     require $argv[1];
     require $argv[2];
-    $class = new \ReflectionClass(\putyourlightson\blitz\Blitz::class);
+    $class = new \ReflectionClass(\PutYourLightsOn\Blitz\Blitz::class);
     $plugin = $class->newInstanceWithoutConstructor();
     $class->getMethod('registerMcpTools')->invoke($plugin);
     echo 'compatible';
@@ -167,7 +167,7 @@ test('MCP expired refresh restores forced generation before the next tool call',
         }
     });
     $plugin->set('refreshCache', $service);
-    $plugin->settings->refreshMode = \putyourlightson\blitz\models\SettingsModel::REFRESH_MODE_EXPIRE;
+    $plugin->settings->refreshMode = \PutYourLightsOn\Blitz\Models\SettingsModel::REFRESH_MODE_EXPIRE;
 
     try {
         $tools = new CacheTools();
@@ -194,7 +194,7 @@ test('MCP deployment includes configured custom URIs and preserves deployment ev
     $customUri = 'mcp-custom-' . bin2hex(random_bytes(6));
     $plugin->settings->customSiteUris = [['siteId' => $siteId, 'uri' => $customUri]];
     $plugin->settings->cachingEnabled = true;
-    $driver = Mockery::mock(\putyourlightson\blitz\drivers\deployers\BaseDeployer::class)->makePartial();
+    $driver = Mockery::mock(\PutYourLightsOn\Blitz\Drivers\Deployers\BaseDeployer::class)->makePartial();
     $driver->isDummy = false;
     $driver->shouldReceive('deployUris')->once()->withArgs(function(array $siteUris, $progress, bool $queue) use ($siteId, $customUri) {
         $custom = array_filter($siteUris, fn($siteUri) => $siteUri->siteId === $siteId && $siteUri->uri === $customUri);

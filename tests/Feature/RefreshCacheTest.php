@@ -9,14 +9,14 @@ use craft\elements\Entry;
 use craft\events\ElementEvent;
 use craft\helpers\StringHelper;
 use craft\services\Elements;
-use putyourlightson\blitz\Blitz;
-use putyourlightson\blitz\helpers\RefreshCacheHelper;
-use putyourlightson\blitz\helpers\SiteUriHelper;
-use putyourlightson\blitz\models\RefreshDataModel;
-use putyourlightson\blitz\records\CacheRecord;
-use putyourlightson\blitz\records\ElementQueryRecord;
-use putyourlightson\blitz\records\ElementQuerySourceRecord;
-use putyourlightson\blitz\services\CacheRequestService;
+use PutYourLightsOn\Blitz\Blitz;
+use PutYourLightsOn\Blitz\Helpers\RefreshCacheHelper;
+use PutYourLightsOn\Blitz\Helpers\SiteUriHelper;
+use PutYourLightsOn\Blitz\Models\RefreshDataModel;
+use PutYourLightsOn\Blitz\Records\CacheRecord;
+use PutYourLightsOn\Blitz\Records\ElementQueryRecord;
+use PutYourLightsOn\Blitz\Records\ElementQuerySourceRecord;
+use PutYourLightsOn\Blitz\Services\CacheRequestService;
 use yii\base\Event;
 
 beforeEach(function() {

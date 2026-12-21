@@ -6,10 +6,10 @@
 
 use craft\elements\GlobalSet;
 use craft\helpers\StringHelper;
-use putyourlightson\blitz\Blitz;
-use putyourlightson\blitz\jobs\GenerateCacheJob;
-use putyourlightson\blitz\models\SettingsModel;
-use putyourlightson\blitz\services\RefreshCacheService;
+use PutYourLightsOn\Blitz\Blitz;
+use PutYourLightsOn\Blitz\Jobs\GenerateCacheJob;
+use PutYourLightsOn\Blitz\Models\SettingsModel;
+use PutYourLightsOn\Blitz\Services\RefreshCacheService;
 use yii\queue\PushEvent;
 use yii\queue\Queue;
 

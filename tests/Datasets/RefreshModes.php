@@ -1,6 +1,6 @@
 <?php
 
-use putyourlightson\blitz\models\SettingsModel;
+use PutYourLightsOn\Blitz\Models\SettingsModel;
 
 dataset('refresh mode clear', [
     'clear only' => SettingsModel::REFRESH_MODE_CLEAR,

@@ -4,15 +4,15 @@
  * Tests scoped flushing through console commands and MCP without deleting cached files.
  */
 
-use putyourlightson\blitz\Blitz;
-use putyourlightson\blitz\console\controllers\CacheController;
-use putyourlightson\blitz\drivers\purgers\DummyPurger;
-use putyourlightson\blitz\helpers\SiteUriHelper;
-use putyourlightson\blitz\jobs\RefreshCacheJob;
-use putyourlightson\blitz\mcp\CacheTools;
-use putyourlightson\blitz\models\RefreshDataModel;
-use putyourlightson\blitz\models\SettingsModel;
-use putyourlightson\blitz\records\CacheRecord;
+use PutYourLightsOn\Blitz\Blitz;
+use PutYourLightsOn\Blitz\Console\Controllers\CacheController;
+use PutYourLightsOn\Blitz\Drivers\Purgers\DummyPurger;
+use PutYourLightsOn\Blitz\Helpers\SiteUriHelper;
+use PutYourLightsOn\Blitz\Jobs\RefreshCacheJob;
+use PutYourLightsOn\Blitz\Mcp\CacheTools;
+use PutYourLightsOn\Blitz\Models\RefreshDataModel;
+use PutYourLightsOn\Blitz\Models\SettingsModel;
+use PutYourLightsOn\Blitz\Records\CacheRecord;
 use yii\console\ExitCode;
 
 beforeEach(function() {

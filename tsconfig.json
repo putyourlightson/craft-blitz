@@ -8,6 +8,6 @@
     ]
   },
   "include": [
-    "./src/resources/js/*.ts"
+    "./resources/js/*.ts"
   ]
 }

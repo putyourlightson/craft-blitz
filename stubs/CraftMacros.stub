@@ -1,0 +1,30 @@
+<?php
+
+namespace Illuminate\Http;
+
+/**
+ * @method bool isCpRequest()
+ * @method bool isSiteRequest()
+ * @method bool isActionRequest()
+ * @method bool isPreview()
+ * @method bool getHadToken()
+ * @method bool getHadSiteToken()
+ */
+class Request {}
+
+namespace Illuminate\Support\Facades;
+
+/**
+ * @method static string indexName(string $table, list<string> $columns)
+ * @method static bool hasTable(string $table)
+ * @method static void create(string $table, \Closure $callback)
+ * @method static void dropIfExists(string $table)
+ */
+class Schema {}
+
+namespace Illuminate\Routing;
+
+/**
+ * @method $this withLazySession()
+ */
+class Route {}

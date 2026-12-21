@@ -5,8 +5,8 @@
  */
 
 use craft\base\Element;
-use putyourlightson\blitz\helpers\SiteUriHelper;
-use putyourlightson\blitz\models\SiteUriModel;
+use PutYourLightsOn\Blitz\Helpers\SiteUriHelper;
+use PutYourLightsOn\Blitz\Models\SiteUriModel;
 
 test('Site URIs are returned from assets with transforms', function() {
     $asset = createAsset();

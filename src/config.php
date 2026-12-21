@@ -29,10 +29,10 @@ return [
         //'refreshCacheEnabled' => true,
 
         // Determines when and how the cache should be refreshed.
-        //'refreshMode' => \putyourlightson\blitz\models\SettingsModel::REFRESH_MODE_CLEAR_AND_GENERATE, // Clear the cache and regenerate in a queue job
-        //'refreshMode' => \putyourlightson\blitz\models\SettingsModel::REFRESH_MODE_EXPIRE_AND_GENERATE, // Expire the cache and regenerate in a queue job
-        //'refreshMode' => \putyourlightson\blitz\models\SettingsModel::REFRESH_MODE_CLEAR, // Clear the cache, regenerate manually or organically
-        //'refreshMode' => \putyourlightson\blitz\models\SettingsModel::REFRESH_MODE_EXPIRE, // Expire the cache, regenerate manually or organically
+        //'refreshMode' => \PutYourLightsOn\Blitz\Models\SettingsModel::REFRESH_MODE_CLEAR_AND_GENERATE, // Clear the cache and regenerate in a queue job
+        //'refreshMode' => \PutYourLightsOn\Blitz\Models\SettingsModel::REFRESH_MODE_EXPIRE_AND_GENERATE, // Expire the cache and regenerate in a queue job
+        //'refreshMode' => \PutYourLightsOn\Blitz\Models\SettingsModel::REFRESH_MODE_CLEAR, // Clear the cache, regenerate manually or organically
+        //'refreshMode' => \PutYourLightsOn\Blitz\Models\SettingsModel::REFRESH_MODE_EXPIRE, // Expire the cache, regenerate manually or organically
 
         // The URI patterns to include in caching. Set `siteId` to a blank string to indicate all sites.
         //'includedUriPatterns' => [
@@ -58,7 +58,7 @@ return [
         //],
 
         // The storage type to use.
-        //'cacheStorageType' => 'putyourlightson\blitz\drivers\storage\FileStorage',
+        //'cacheStorageType' => 'PutYourLightsOn\Blitz\Drivers\Storage\FileStorage',
 
         // The storage settings.
         //'cacheStorageSettings' => [
@@ -71,7 +71,7 @@ return [
         //'cacheStorageTypes' => [],
 
         // The generator type to use.
-        //'cacheGeneratorType' => 'putyourlightson\blitz\drivers\generators\HttpGenerator',
+        //'cacheGeneratorType' => 'PutYourLightsOn\Blitz\Drivers\Generators\HttpGenerator',
 
         // The generator settings.
         //'cacheGeneratorSettings' => ['concurrency' => 3],
@@ -88,7 +88,7 @@ return [
         //],
 
         // The purger type to use.
-        //'cachePurgerType' => 'putyourlightson\blitz\drivers\purgers\CloudflarePurger',
+        //'cachePurgerType' => 'PutYourLightsOn\Blitz\Drivers\Purgers\CloudflarePurger',
 
         // The purger settings (zone ID keys are site UIDs).
         //'cachePurgerSettings' => [
@@ -108,7 +108,7 @@ return [
         //],
 
         // The deployer type to use.
-        //'deployerType' => 'putyourlightson\blitz\drivers\deployers\GitDeployer',
+        //'deployerType' => 'PutYourLightsOn\Blitz\Drivers\Deployers\GitDeployer',
 
         // The deployer settings (zone ID keys are site UIDs).
         //'deployerSettings' => [
@@ -156,10 +156,10 @@ return [
         //'cacheActionRequests' => false,
 
         // Whether URLs with query strings should be cached and how.
-        // `\putyourlightson\blitz\models\SettingsModel::QUERY_STRINGS_DO_NOT_CACHE_URLS`: Do not cache URLs with query strings
-        // `\putyourlightson\blitz\models\SettingsModel::QUERY_STRINGS_CACHE_URLS_AS_UNIQUE_PAGES`: Cache URLs with query strings as unique pages
-        // `\putyourlightson\blitz\models\SettingsModel::QUERY_STRINGS_CACHE_URLS_AS_SAME_PAGE`: Cache URLs with query strings as the same page
-        //'queryStringCaching' => \putyourlightson\blitz\models\SettingsModel::QUERY_STRINGS_DO_NOT_CACHE_URLS,
+        // `\PutYourLightsOn\Blitz\Models\SettingsModel::QUERY_STRINGS_DO_NOT_CACHE_URLS`: Do not cache URLs with query strings
+        // `\PutYourLightsOn\Blitz\Models\SettingsModel::QUERY_STRINGS_CACHE_URLS_AS_UNIQUE_PAGES`: Cache URLs with query strings as unique pages
+        // `\PutYourLightsOn\Blitz\Models\SettingsModel::QUERY_STRINGS_CACHE_URLS_AS_SAME_PAGE`: Cache URLs with query strings as the same page
+        //'queryStringCaching' => \PutYourLightsOn\Blitz\Models\SettingsModel::QUERY_STRINGS_DO_NOT_CACHE_URLS,
 
         // The query string parameters to include (retain) when caching a URL (regular expressions may be used).
         //'includedQueryStringParams' => [
@@ -238,9 +238,9 @@ return [
 
         // The integrations to initialise.
         //'integrations' => [
-        //    'putyourlightson\blitz\drivers\integrations\CommerceIntegration',
-        //    'putyourlightson\blitz\drivers\integrations\DatastarIntegration',
-        //    'putyourlightson\blitz\drivers\integrations\SeomaticIntegration',
+        //    'PutYourLightsOn\Blitz\Drivers\Integrations\CommerceIntegration',
+        //    'PutYourLightsOn\Blitz\Drivers\Integrations\DatastarIntegration',
+        //    'PutYourLightsOn\Blitz\Drivers\Integrations\SeomaticIntegration',
         //],
 
         // The value to send in the cache control header for non-cached pages.

@@ -1,6 +1,6 @@
 <?php
 
-use putyourlightson\blitz\controllers\DiagnosticsController;
+use PutYourLightsOn\Blitz\Controllers\DiagnosticsController;
 use yii\web\NotFoundHttpException;
 
 test('Diagnostics paths cannot escape the diagnostics templates directory', function(string $path) {

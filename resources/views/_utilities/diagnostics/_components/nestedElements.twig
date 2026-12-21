@@ -1,0 +1,77 @@
+{% set cacheId = cacheId ?? null %}
+{% set sortBy = sortBy ?? 'asc' %}
+{% set offset = offset ?? 0 %}
+{% set limit = 50 %}
+
+{% set search = search ?? null %}
+{% set order = {
+    ownerTitle: (sortBy == 'desc' ? SORT_DESC : SORT_ASC),
+    sortOrder: SORT_ASC,
+} %}
+{% set query = craft.blitz.diagnostics.getNestedElementsQuery(siteId, elementType, cacheId)
+    .orderBy(order) %}
+{% if search %}
+    {% do query.andWhere([
+        'or',
+        ['like', 'entrytypes.name', search],
+        ['like', 'elements_owners_sites.title', search],
+    ]) %}
+{% endif %}
+
+{# The count can only be correctly calculated without a limit. #}
+{% set total = clone(query).count() %}
+{% set rows = query
+    .offset(offset)
+    .limit(limit)
+    .all() %}
+{% set elementIds = rows|map(row => row.elementId) %}
+{% set elements = craft.blitz.diagnostics.getElementsFromIds(siteId, elementType, elementIds) %}
+
+<div s-replace="#results" s-swap="outerHTML show:#main:top" s-indicator="#results .elements">
+    <div class="search-container flex-grow texticon has-filter-btn">
+        <span class="texticon-icon search icon" aria-hidden="true"></span>
+        <input sprig s-trigger="keyup changed delay:400ms" name="search" type="text" class="clearable text fullwidth" autocomplete="off" placeholder="Search">
+    </div>
+    <div id="results">
+        {{ hiddenInput('elementType', elementType) }}
+        {{ hiddenInput('sortBy', sortBy) }}
+        <div class="elements">
+            <table class="data fullwidth">
+                <thead>
+                    <tr>
+                        <th class="ordered {{ sortBy == 'desc' ? 'desc' }} orderable">
+                            <button type="button" sprig s-val:sort-by="{{ sortBy == 'asc' ? 'desc' : 'asc' }}">
+                                Owner / Nested {{ displayName }}
+                            </button>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% set currentOwnerId = null %}
+                    {% for row in rows %}
+                        {% set element = elements[row.elementId] ?? null %}
+                        {% if element %}
+                            {% if currentOwnerId != element.ownerId %}
+                                {% set owner = element.owner %}
+                                {% set currentOwnerId = owner.id %}
+                                <tr>
+                                    <th class="owner">
+                                        <button type="button" data-id="{{ owner.id }}" class="toggle expanded" title="Show/hide nested elements"></button>
+                                        {{ craft.blitz.diagnostics.getElementChip(element.owner, 'blitz/diagnostics/elements/uris') }}
+                                    </th>
+                                </tr>
+                            {% endif %}
+                            <tr class="nested-{{ owner.id }}">
+                                <td class="nested">
+                                    {{ craft.blitz.diagnostics.getNestedElementChip(element, 'blitz/diagnostics/elements/uris', row.sortOrder) }}
+                                </td>
+                            </tr>
+                        {% endif %}
+                    {% endfor %}
+                </tbody>
+            </table>
+            <div class="update-spinner spinner spinner-absolute"></div>
+        </div>
+        {{ include('blitz/_utilities/diagnostics/_includes/footer', { rows: elements, nested: true }) }}
+    </div>
+</div>

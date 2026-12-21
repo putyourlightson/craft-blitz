@@ -6,11 +6,11 @@ use craft\elements\Entry;
 use craft\helpers\Db;
 use craft\helpers\FileHelper;
 use markhuot\craftpest\test\TestCase;
-use putyourlightson\blitz\behaviors\ElementChangedBehavior;
-use putyourlightson\blitz\Blitz;
-use putyourlightson\blitz\helpers\FieldHelper;
-use putyourlightson\blitz\records\ElementExpiryDateRecord;
-use putyourlightson\blitz\tests\TestCase as IsolatedTestCase;
+use PutYourLightsOn\Blitz\Behaviors\ElementChangedBehavior;
+use PutYourLightsOn\Blitz\Blitz;
+use PutYourLightsOn\Blitz\Helpers\FieldHelper;
+use PutYourLightsOn\Blitz\Records\ElementExpiryDateRecord;
+use PutYourLightsOn\Blitz\Tests\TestCase as IsolatedTestCase;
 
 require_once __DIR__ . '/TestCase.php';
 

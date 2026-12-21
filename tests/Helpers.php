@@ -24,10 +24,10 @@ use markhuot\craftpest\factories\Entry as EntryFactory;
 use markhuot\craftpest\http\RequestHandler;
 use markhuot\craftpest\http\requests\GetRequest;
 use markhuot\craftpest\web\TestableResponse;
-use putyourlightson\blitz\behaviors\ElementChangedBehavior;
-use putyourlightson\blitz\Blitz;
-use putyourlightson\blitz\helpers\IntegrationHelper;
-use putyourlightson\blitz\models\SiteUriModel;
+use PutYourLightsOn\Blitz\Behaviors\ElementChangedBehavior;
+use PutYourLightsOn\Blitz\Blitz;
+use PutYourLightsOn\Blitz\Helpers\IntegrationHelper;
+use PutYourLightsOn\Blitz\Models\SiteUriModel;
 use yii\web\Response;
 
 function getSiteId(): int

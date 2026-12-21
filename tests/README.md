@@ -16,22 +16,17 @@ To run the Easy Coding Standard on the plugin, install [ECS for Craft CMS](https
 php vendor/bin/ecs check -c vendor/putyourlightson/craft-blitz/ecs.php
 ```
 
-## Pest Tests
+## Craft 6 tests in DDEV
 
-To run Pest tests, first install [Craft Pest](https://craft-pest.com/) core as a dev dependency.
+From the development host, run:
 
-```shell
-composer require markhuot/craft-pest-core:^3.0.0 --dev
+```sh
+make test
+make test filter=TrackedQueryTest
 ```
 
-Then run the following command from the root of your project.
+The host’s Blitz test target runs PHP 8.5 and PHPUnit inside DDEV. It installs Craft and Blitz in a uniquely named disposable MySQL database, runs `tests/Native`, and drops that database on exit. The site’s development data and Project Config YAML remain in place.
 
-```shell
-php vendor/bin/pest vendor/putyourlightson/craft-blitz/tests/pest --test-directory=vendor/putyourlightson/craft-blitz/tests/pest --colors --display-deprecations
-```
+Set `BLITZ_TEST_REDIS_HOST` to the hostname of a disposable Redis server reachable from DDEV on port 6379 to include the Redis Storage integration test.
 
-Or to run a specific test.
-
-```shell
-php vendor/bin/pest vendor/putyourlightson/craft-blitz/tests/pest --test-directory=vendor/putyourlightson/craft-blitz/tests/pest --colors --display-deprecations --filter=MySpecificTest
-```
+The Craft 5 Pest files outside `tests/Native` remain available for comparing behavior during the port. Run `make phpstan` from the development host to check the Craft 6 code.

@@ -5,9 +5,9 @@
  */
 
 use craft\web\TemplateResponseFormatter;
-use putyourlightson\blitz\Blitz;
-use putyourlightson\blitz\models\SettingsModel;
-use putyourlightson\blitz\services\CacheRequestService;
+use PutYourLightsOn\Blitz\Blitz;
+use PutYourLightsOn\Blitz\Models\SettingsModel;
+use PutYourLightsOn\Blitz\Services\CacheRequestService;
 
 beforeEach(function() {
     Blitz::$plugin->settings->includedUriPatterns = [

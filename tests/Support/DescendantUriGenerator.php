@@ -1,12 +1,12 @@
 <?php
 
-namespace putyourlightson\blitz\tests\Support;
+namespace PutYourLightsOn\Blitz\Tests\Support;
 
 use Craft;
 use craft\elements\Entry;
-use putyourlightson\blitz\Blitz;
-use putyourlightson\blitz\drivers\generators\BaseCacheGenerator;
-use putyourlightson\blitz\models\SiteUriModel;
+use PutYourLightsOn\Blitz\Blitz;
+use PutYourLightsOn\Blitz\Drivers\Generators\BaseCacheGenerator;
+use PutYourLightsOn\Blitz\Models\SiteUriModel;
 
 class DescendantUriGenerator extends BaseCacheGenerator
 {

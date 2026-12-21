@@ -1,10 +1,31 @@
-includes:
-    - %currentWorkingDirectory%/vendor/craftcms/phpstan/phpstan.neon
 parameters:
     level: 5
+    stubFiles:
+        - stubs/CraftMacros.stub
     paths:
-        - src
-    scanFiles:
-        - lib/craft/behaviors/CustomFieldBehavior.php
-    bootstrapFiles:
-        - lib/craft/bootstrap.php
+        - src/Blitz.php
+        - src/Console/Commands
+        - src/Dashboard
+        - src/Data
+        - src/Deploy
+        - src/Element
+        - src/Events/PageCached.php
+        - src/Events/PageCaching.php
+        - src/Events/PagesFlushed.php
+        - src/Events/PagesFlushing.php
+        - src/Events/PagesRefreshed.php
+        - src/Events/PagesRefreshing.php
+        - src/Events/SiteUriResolving.php
+        - src/Generate
+        - src/Http
+        - src/Mcp/Capabilities
+        - src/Purge
+        - src/Queue
+        - src/Settings.php
+        - src/Storage
+        - src/Twig
+        - src/Utility
+        - database/migrations
+        - routes
+        - config
+        - bin

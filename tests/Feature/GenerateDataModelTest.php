@@ -1,9 +1,9 @@
 <?php
 
 use craft\elements\Entry;
-use putyourlightson\blitz\helpers\FieldHelper;
-use putyourlightson\blitz\models\BaseDataModel;
-use putyourlightson\blitz\models\GenerateDataModel;
+use PutYourLightsOn\Blitz\Helpers\FieldHelper;
+use PutYourLightsOn\Blitz\Models\BaseDataModel;
+use PutYourLightsOn\Blitz\Models\GenerateDataModel;
 
 test('Generated dependencies distinguish localized variants and retain unknown sites', function() {
     $data = new GenerateDataModel();

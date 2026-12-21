@@ -6,8 +6,8 @@
 
 use craft\commerce\elements\Order;
 use Mockery\MockInterface;
-use putyourlightson\blitz\Blitz;
-use putyourlightson\blitz\drivers\integrations\CommerceIntegration;
+use PutYourLightsOn\Blitz\Blitz;
+use PutYourLightsOn\Blitz\Drivers\Integrations\CommerceIntegration;
 
 beforeEach(function() {
     Blitz::$plugin->refreshCache->reset();

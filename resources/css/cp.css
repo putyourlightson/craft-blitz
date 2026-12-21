@@ -1,0 +1,79 @@
+.blitz-diagnostics th.thin,
+.blitz-diagnostics td.thin {
+    white-space: nowrap;
+}
+
+.info-hud {
+    max-width: 485px;
+}
+
+.blitz-diagnostics-body .info-hud {
+    max-width: none;
+}
+
+.blitz-diagnostics-body .info-hud pre {
+    max-width: 540px;
+    max-height: 280px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+}
+
+.info-hud li {
+    margin: 2px 0;
+}
+
+.info-hud pre {
+    margin: 5px 0 10px;
+}
+
+.info-hud code {
+    padding: 4px 5px;
+    background: #ececec;
+    border-radius: 3px;
+}
+
+.blitz-diagnostics h1 {
+    margin-bottom: 20px;
+}
+
+.blitz-diagnostics .flex h1 {
+    margin-bottom: 0;
+}
+
+.blitz-diagnostics .recommendations h1 {
+    padding-top: var(--xl);
+}
+
+.blitz-diagnostics .recommendations p > span {
+    vertical-align: text-bottom;
+}
+
+.blitz-diagnostics .search-container {
+    margin-bottom: 1rem;
+}
+
+.blitz-diagnostics .chip {
+    background-color: transparent;
+}
+
+.blitz-diagnostics .copytextarea {
+    align-items: start;
+    height: 60vh;
+}
+
+.blitz-diagnostics .copytextarea textarea {
+    height: 100%;
+}
+
+.blitz-diagnostics .owner {
+    padding-left: 32px;
+}
+
+.blitz-diagnostics .nested {
+    padding-left: 86px;
+}
+
+.blitz-diagnostics #footer {
+    margin: 1px;
+}

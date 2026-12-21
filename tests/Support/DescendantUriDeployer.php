@@ -1,11 +1,11 @@
 <?php
 
-namespace putyourlightson\blitz\tests\Support;
+namespace PutYourLightsOn\Blitz\Tests\Support;
 
 use craft\helpers\FileHelper;
-use putyourlightson\blitz\Blitz;
-use putyourlightson\blitz\drivers\deployers\BaseDeployer;
-use putyourlightson\blitz\models\SiteUriModel;
+use PutYourLightsOn\Blitz\Blitz;
+use PutYourLightsOn\Blitz\Drivers\Deployers\BaseDeployer;
+use PutYourLightsOn\Blitz\Models\SiteUriModel;
 
 class DescendantUriDeployer extends BaseDeployer
 {

@@ -1,8 +1,8 @@
 <?php
 
 use craft\helpers\App;
-use putyourlightson\blitz\drivers\storage\FileStorage;
-use putyourlightson\blitz\drivers\storage\YiiCacheStorage;
+use PutYourLightsOn\Blitz\Drivers\Storage\FileStorage;
+use PutYourLightsOn\Blitz\Drivers\Storage\YiiCacheStorage;
 use yii\redis\Cache;
 use yii\redis\Connection;
 
