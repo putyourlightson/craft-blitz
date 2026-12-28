@@ -1,5 +1,9 @@
 # Release Notes for Blitz
 
+## 5.17.2 - 2026-12-28
+
+- Fixed a [high-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) vulnerability in the Blitz Diagnostics utility.
+
 ## 5.17.1 - 2026-12-17
 
 - Fixed a dependency issue that could cause warnings in composer. ([#943](https://github.com/putyourlightson/craft-blitz/issues/943))
