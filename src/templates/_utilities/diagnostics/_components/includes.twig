@@ -1,4 +1,7 @@
-{% set orderBy = orderBy ?? 'elementCount' %}
+{% requirePermission 'utility:blitz-diagnostics' %}
+
+{% set sortColumns = ['uri', 'template', 'params', 'elementCount', 'elementQueryCount', 'tagCount', 'dateCached', 'expiryDate'] %}
+{% set orderBy = orderBy is defined and orderBy is string and orderBy in sortColumns ? orderBy : 'elementCount' %}
 {% set sortBy = sortBy ?? 'desc' %}
 {% set offset = offset ?? 0 %}
 {% set limit = 50 %}

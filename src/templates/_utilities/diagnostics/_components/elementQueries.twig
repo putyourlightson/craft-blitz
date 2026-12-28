@@ -1,4 +1,7 @@
-{% set orderBy = orderBy ?? 'count' %}
+{% requirePermission 'utility:blitz-diagnostics' %}
+
+{% set sortColumns = ['index', 'count', 'params'] %}
+{% set orderBy = orderBy is defined and orderBy is string and orderBy in sortColumns ? orderBy : 'count' %}
 {% set sortBy = sortBy ?? 'desc' %}
 {% set offset = offset ?? 0 %}
 {% set limit = 50 %}

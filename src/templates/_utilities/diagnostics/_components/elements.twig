@@ -1,4 +1,7 @@
-{% set orderBy = orderBy ?? (cacheId is defined ? 'title' : 'count') %}
+{% requirePermission 'utility:blitz-diagnostics' %}
+
+{% set sortColumns = ['title', 'count', 'expiryDate'] %}
+{% set orderBy = orderBy is defined and orderBy is string and orderBy in sortColumns ? orderBy : (cacheId is defined ? 'title' : 'count') %}
 {% set sortBy = sortBy ?? (cacheId is defined ? 'asc' : 'desc') %}
 {% set offset = offset ?? 0 %}
 {% set limit = 50 %}

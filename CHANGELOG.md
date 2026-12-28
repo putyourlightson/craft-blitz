@@ -1,5 +1,9 @@
 # Release Notes for Blitz
 
+## 4.25.3 - 2026-12-28
+
+- Fixed a [high-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) vulnerability in the Blitz Diagnostics utility.
+
 ## 4.25.2 - 2026-12-15
 
 - Fixed incorrect CSRF URLs being generated on subdirectory installs.
