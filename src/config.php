@@ -240,6 +240,7 @@ return [
         //'integrations' => [
         //    'putyourlightson\blitz\drivers\integrations\CommerceIntegration',
         //    'putyourlightson\blitz\drivers\integrations\DatastarIntegration',
+        //    'putyourlightson\blitz\drivers\integrations\NavigationIntegration',
         //    'putyourlightson\blitz\drivers\integrations\SeomaticIntegration',
         //],
 
