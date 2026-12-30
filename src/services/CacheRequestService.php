@@ -477,6 +477,17 @@ class CacheRequestService extends Component
     }
 
     /**
+     * Returns whether the request contains query parameters that the cache URI omits.
+     */
+    public function getHasIgnoredQueryStringParams(SiteUriModel $siteUri): bool
+    {
+        $requestParams = QueryStringHelper::getValidQueryParams(Craft::$app->getRequest()->getQueryParams());
+        $cachedParams = QueryStringHelper::getValidQueryStringParams($siteUri->uri);
+
+        return array_diff_key($requestParams, $cachedParams) !== [];
+    }
+
+    /**
      * Returns the cached response of a site URI.
      */
     public function getCachedResponse(SiteUriModel $siteUri): ?Response

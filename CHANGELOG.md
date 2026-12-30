@@ -1,8 +1,15 @@
 # Release Notes for Blitz
 
+## 4.25.4 - 2026-12-30
+
+> [!NOTE]
+> Refresh the Blitz cache after updating. If your refresh mode expires the cache, clear it first.
+
+- Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) cache poisoning vulnerability affecting cache writes. (GHSA-5frv-8q2m-74pv)
+
 ## 4.25.3 - 2026-12-28
 
-- Fixed a [high-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) vulnerability in the Blitz Diagnostics utility.
+- Fixed a [high-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) vulnerability in the Blitz Diagnostics utility. (GHSA-2xf8-v37q-8xpx)
 
 ## 4.25.2 - 2026-12-15
 

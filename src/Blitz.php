@@ -346,6 +346,11 @@ class Blitz extends Plugin
                     return;
                 }
 
+                // Requests with ignored query parameters can serve a cache hit, but their rendered content cannot fill the cache.
+                if ($this->cacheRequest->getHasIgnoredQueryStringParams($siteUri)) {
+                    return;
+                }
+
                 $this->generateCache->registerElementPrepareEvents();
 
                 Event::on(Response::class, Response::EVENT_AFTER_PREPARE,
