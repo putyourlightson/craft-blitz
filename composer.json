@@ -29,6 +29,7 @@
     "nystudio107/craft-seomatic": "^5.0",
     "phpstan/phpstan": "^2.0",
     "putyourlightson/craft-datastar-module": "^1.0",
+    "verbb/navigation": "^4.3",
     "vlucas/phpdotenv": "^5.4 ",
     "yiisoft/yii2-redis": "^2.0"
   },
