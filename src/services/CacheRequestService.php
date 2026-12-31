@@ -24,6 +24,7 @@ use putyourlightson\blitz\helpers\SiteUriHelper;
 use putyourlightson\blitz\models\SettingsModel;
 use putyourlightson\blitz\models\SiteUriModel;
 use putyourlightson\blitz\records\IncludeRecord;
+use WeakMap;
 use yii\web\Response;
 
 /**
@@ -79,6 +80,13 @@ class CacheRequestService extends Component
      */
     public const DYNAMIC_INCLUDE_URI_PREFIX = self::DYNAMIC_INCLUDE_PATH . '?action=';
 
+    public const CACHED_INDEX_PREFIX = 'c';
+    public const DYNAMIC_INDEX_PREFIX = 'd';
+    public const INCLUDE_INDEX_PATTERN = '[' . self::CACHED_INDEX_PREFIX . self::DYNAMIC_INDEX_PREFIX . '][a-f0-9]{64}';
+
+    /** @var WeakMap<Response, IncludeRecord>|null */
+    private ?WeakMap $renderedIncludes = null;
+
     /**
      * @var bool|null
      */
@@ -104,18 +112,17 @@ class CacheRequestService extends Component
      */
     public function getIsCacheableRequest(): bool
     {
+        $request = Craft::$app->getRequest();
+
+        if (!$request->getIsSiteRequest() || !$request->getIsGet() || $request->getIsConsoleRequest()) {
+            return false;
+        }
+
         if ($this->getIsCachedInclude()) {
             return true;
         }
 
-        $request = Craft::$app->getRequest();
-
-        // Ensure this is a cacheable site request
-        if (!$request->getIsSiteRequest()
-            || !$request->getIsGet()
-            || $request->getIsConsoleRequest()
-            || $request->getIsActionRequest()
-        ) {
+        if ($request->getIsActionRequest()) {
             return false;
         }
 
@@ -295,17 +302,11 @@ class CacheRequestService extends Component
             return str_starts_with($uri, self::CACHED_INCLUDE_URI_PREFIX);
         }
 
-        if (Craft::$app->getRequest()->getIsActionRequest()) {
-            $action = implode('/', Craft::$app->getRequest()->getActionSegments());
+        // Craft routes the include action from the action parameter, including during SSI.
+        $request = Craft::$app->getRequest();
 
-            return $action === self::CACHED_INCLUDE_ACTION;
-        }
-
-        // Fall back to checking the URI, in case this came through an SSI request.
-        $siteUri = SiteUriHelper::getSiteUriFromRequest();
-        $uri = $siteUri->uri ?? '';
-
-        return str_starts_with($uri, self::CACHED_INCLUDE_URI_PREFIX);
+        return $request instanceof Request
+            && implode('/', $request->getActionSegments() ?? []) === self::CACHED_INCLUDE_ACTION;
     }
 
     /**
@@ -395,9 +396,13 @@ class CacheRequestService extends Component
      *
      * @since 4.3.0
      */
-    public function getIncludeByIndex(int|string|null $index): ?IncludeRecord
+    public function getIncludeByIndex(int|string|null $index, ?bool $cacheable = null): ?IncludeRecord
     {
-        if ($index === null) {
+        if (!is_string($index) || !preg_match('/\A' . self::INCLUDE_INDEX_PATTERN . '\z/', $index)) {
+            return null;
+        }
+
+        if ($cacheable !== null && $this->isCachedIndex($index) !== $cacheable) {
             return null;
         }
 
@@ -415,22 +420,12 @@ class CacheRequestService extends Component
     public function getRequestedCacheableSiteUri(): ?SiteUriModel
     {
         if ($this->getIsCachedInclude()) {
-            $index = $this->getCachedIncludeIndexFromQueryString();
-            $include = $this->getIncludeByIndex($index);
+            $index = Craft::$app->getRequest()->getQueryParam('index');
+            $include = is_string($index) ? $this->getIncludeByIndex($index, true) : null;
 
-            if ($include === null) {
-                return null;
-            }
-
-            $queryString = http_build_query([
-                'action' => self::CACHED_INCLUDE_ACTION,
-                'index' => $index,
-            ]);
-
-            return new SiteUriModel([
-                'siteId' => $include->siteId,
-                'uri' => self::CACHED_INCLUDE_PATH . '?' . $queryString,
-            ]);
+            return $include !== null && (int)$include->siteId === Craft::$app->getSites()->getCurrentSite()->id
+                ? $this->getCachedIncludeSiteUri($include)
+                : null;
         }
 
         $site = Craft::$app->getSites()->getCurrentSite();
@@ -470,8 +465,13 @@ class CacheRequestService extends Component
             $uri .= '?' . $allowedQueryString;
         }
 
+        // A page route cannot read from the reserved fragment cache.
+        if ($this->getIsCachedInclude($uri)) {
+            return null;
+        }
+
         return new SiteUriModel([
-            'siteId' => Craft::$app->getSites()->getCurrentSite()->id,
+            'siteId' => $site->id,
             'uri' => $uri,
         ]);
     }
@@ -540,6 +540,15 @@ class CacheRequestService extends Component
     }
 
     /**
+     * Associates an include render with its response for the cache write check.
+     */
+    public function registerIncludeResponse(Response $response, IncludeRecord $include): void
+    {
+        $this->renderedIncludes ??= new WeakMap();
+        $this->renderedIncludes[$response] = $include;
+    }
+
+    /**
      * Saves and prepares the response for a given site URI.
      *
      * The “served by” comment is intentionally not added to prevent reverse proxy caches from storing it.
@@ -557,6 +566,17 @@ class CacheRequestService extends Component
         }
 
         if ($this->getIsCacheableResponse($response) === false) {
+            return;
+        }
+
+        $include = $this->renderedIncludes[$response] ?? null;
+
+        // Only the cached include controller can fill a fragment’s cache entry.
+        if ($this->getIsCachedInclude($siteUri->uri)) {
+            if ($include === null || !$this->isCachedIndex($include->index) || $this->getCachedIncludeSiteUri($include)->toArray() !== $siteUri->toArray()) {
+                return;
+            }
+        } elseif ($include !== null) {
             return;
         }
 
@@ -836,13 +856,21 @@ class CacheRequestService extends Component
         return preg_replace('/\/\/+/', '/', trim($path, '/'));
     }
 
-    /**
-     * Returns a cached include index from the query string. This is necessary since query params do not reliably come through with SSI requests.
-     */
-    private function getCachedIncludeIndexFromQueryString(): ?string
+    private function isCachedIndex(string $index): bool
     {
-        parse_str(Craft::$app->getRequest()->getQueryString(), $queryStringParams);
+        return str_starts_with($index, self::CACHED_INDEX_PREFIX);
+    }
 
-        return $queryStringParams['index'] ?? null;
+    private function getCachedIncludeSiteUri(IncludeRecord $include): SiteUriModel
+    {
+        $queryString = http_build_query([
+            'action' => self::CACHED_INCLUDE_ACTION,
+            'index' => $include->index,
+        ]);
+
+        return new SiteUriModel([
+            'siteId' => $include->siteId,
+            'uri' => self::CACHED_INCLUDE_PATH . '?' . $queryString,
+        ]);
     }
 }

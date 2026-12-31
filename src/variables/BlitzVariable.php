@@ -209,7 +209,13 @@ class BlitzVariable
 
         $siteId = Craft::$app->getSites()->getCurrentSite()->id;
 
-        [$includeId, $index] = Blitz::$plugin->generateCache->saveInclude($siteId, $template, $params);
+        $isCachedInclude = $action === CacheRequestService::CACHED_INCLUDE_ACTION;
+        $include = Blitz::$plugin->generateCache->saveInclude($siteId, $template, $params, $isCachedInclude);
+        if ($include === null) {
+            return Template::raw('');
+        }
+
+        [$includeId, $index] = $include;
 
         // Create a root relative URL to account for sub-folders
         $uri = UrlHelper::rootRelativeUrl(UrlHelper::siteUrl($uriPrefix));

@@ -19,6 +19,7 @@ use craft\events\PopulateElementEvent;
 use craft\events\PopulateElementsEvent;
 use craft\events\TemplateEvent;
 use craft\helpers\Db;
+use craft\helpers\Json;
 use craft\helpers\StringHelper;
 use craft\models\Section;
 use craft\records\Element as ElementRecord;
@@ -446,10 +447,16 @@ class GenerateCacheService extends Component
     /**
      * Saves an include.
      */
-    public function saveInclude(int $siteId, string $template, array $params): ?array
+    public function saveInclude(int $siteId, string $template, array $params, bool $cacheable = true): ?array
     {
-        $params = json_encode($params);
-        $index = $this->createUniqueIndex($siteId . $template . $params);
+        $attributes = [
+            'siteId' => $siteId,
+            'template' => $template,
+            'params' => Json::encode($params),
+        ];
+        // The prefix lets the request handler check the include type before looking up the index.
+        $prefix = $cacheable ? CacheRequestService::CACHED_INDEX_PREFIX : CacheRequestService::DYNAMIC_INDEX_PREFIX;
+        $index = $prefix . hash('sha256', Json::encode($attributes));
 
         // Require a mutex to avoid doing the same operation multiple times
         $mutex = Craft::$app->getMutex();
@@ -459,39 +466,40 @@ class GenerateCacheService extends Component
             return null;
         }
 
-        $db = Craft::$app->getDb();
+        try {
+            $db = Craft::$app->getDb();
 
-        // Use the primary connection when fetching the record
-        $includeId = $db->usePrimary(fn() => IncludeRecord::find()
-            ->select(['id'])
-            ->where(['index' => $index])
-            ->scalar()
-        );
+            // Use the primary connection to avoid inserting a duplicate while a replica is behind.
+            $include = $db->usePrimary(fn() => IncludeRecord::find()->where(['index' => $index])->one());
 
-        if (!$includeId) {
-            try {
-                // Use DB connection, so we can exclude audit columns when inserting
-                $db->createCommand()
-                    ->insert(
-                        IncludeRecord::tableName(),
-                        [
-                            'index' => $index,
-                            'siteId' => $siteId,
-                            'template' => $template,
-                            'params' => $params,
-                        ],
-                    )
-                    ->execute();
+            if ($include instanceof IncludeRecord) {
+                // Never reuse an index for a different include, even if the digests match.
+                if (
+                    (int)$include->siteId !== $siteId ||
+                    $include->template !== $template ||
+                    $include->params !== $attributes['params']
+                ) {
+                    Blitz::$plugin->log('Include index belongs to a different include.', [], Logger::LEVEL_ERROR);
 
-                $includeId = $db->getLastInsertID();
-            } catch (Exception $exception) {
-                Blitz::$plugin->log($exception->getMessage(), [], Logger::LEVEL_ERROR);
+                    return null;
+                }
+
+                return [(int)$include->id, $index];
             }
+
+            // Use DB connection, so we can exclude audit columns when inserting.
+            $db->createCommand()
+                ->insert(IncludeRecord::tableName(), ['index' => $index] + $attributes)
+                ->execute();
+
+            return [(int)$db->getLastInsertID(), $index];
+        } catch (Exception $exception) {
+            Blitz::$plugin->log($exception->getMessage(), [], Logger::LEVEL_ERROR);
+
+            return null;
+        } finally {
+            $mutex->release($lockName);
         }
-
-        $mutex->release($lockName);
-
-        return $includeId ? [$includeId, $index] : null;
     }
 
     /**

@@ -85,7 +85,7 @@ test('Request with a dynamic include prefix is a dynamic include', function() {
 });
 
 test('Request with dynamic include action is a dynamic include', function() {
-    [, $index] = Blitz::$plugin->generateCache->saveInclude(1, 'test/_include', []);
+    [, $index] = Blitz::$plugin->generateCache->saveInclude(1, 'test/_include', [], false);
     sendRequest(UrlHelper::actionUrl('', [
         'action' => CacheRequestService::DYNAMIC_INCLUDE_ACTION,
         'index' => $index,
