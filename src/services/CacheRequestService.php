@@ -28,6 +28,7 @@ use putyourlightson\blitz\helpers\SiteUriHelper;
 use putyourlightson\blitz\models\SettingsModel;
 use putyourlightson\blitz\models\SiteUriModel;
 use putyourlightson\blitz\records\IncludeRecord;
+use WeakMap;
 use yii\web\Response;
 
 /**
@@ -66,15 +67,14 @@ class CacheRequestService extends Component
      */
     public const EVENT_AFTER_SAVE_AND_PREPARE_RESPONSE = 'afterSaveAndPrepareResponse';
 
-    /**
-     * @const string
-     */
     public const CACHED_INCLUDE_PREFIX = '_cached_include_';
-
-    /**
-     * @const string
-     */
     public const DYNAMIC_INCLUDE_PREFIX = '_dynamic_include_';
+    public const CACHED_INDEX_PREFIX = 'c';
+    public const DYNAMIC_INDEX_PREFIX = 'd';
+    public const INCLUDE_INDEX_PATTERN = '[' . self::CACHED_INDEX_PREFIX . self::DYNAMIC_INDEX_PREFIX . '][a-f0-9]{64}';
+
+    /** @var WeakMap<Response, IncludeRecord>|null */
+    private ?WeakMap $renderedIncludes = null;
 
     /**
      * @var string
@@ -103,8 +103,11 @@ class CacheRequestService extends Component
     {
         parent::init();
 
-        if ($this->getIsCachedInclude()) {
-            // Force cached include requests to use the cached include path param and query string param.
+        $isCachedInclude = $this->getIsCachedInclude();
+        $ssiPath = $isCachedInclude ? null : $this->getSsiSubrequestPath();
+
+        if ($isCachedInclude || $ssiPath !== null) {
+            // Use the cached include path parameter when Craft routes the request.
             Craft::$app->getConfig()->getGeneral()
                 ->pathParam(Blitz::$plugin->settings->cachedIncludePathParam)
                 ->usePathInfo(false);
@@ -112,6 +115,9 @@ class CacheRequestService extends Component
             // Forcing a web request is required for cached includes using the local generator
             // https://github.com/putyourlightson/craft-blitz/issues/932
             $config['isConsoleRequest'] = false;
+            if ($ssiPath !== null) {
+                $config['pathInfo'] = $ssiPath;
+            }
             $request = Craft::createObject($config);
             Craft::$app->set('request', $request);
         }
@@ -325,17 +331,7 @@ class CacheRequestService extends Component
             return str_starts_with($uri, self::CACHED_INCLUDE_PREFIX);
         }
 
-        // Only proceed if a web request.
-        if (!(Craft::$app->getRequest() instanceof Request)) {
-            return false;
-        }
-
-        $uri = Craft::$app->getRequest()->getPathInfo();
-        $queryParam = Craft::$app->getRequest()->getQueryParam(Blitz::$plugin->settings->cachedIncludePathParam, '');
-
-        // Check whether the URI or query parameter *contains* the cached include prefix, to account for subfolders. The exact site URI will be calculated by `getRequestedCacheableSiteUri()`.
-        return str_contains($uri, self::CACHED_INCLUDE_PREFIX)
-            || str_contains($queryParam, self::CACHED_INCLUDE_PREFIX);
+        return $this->getRequestedCachedIncludeIndex() !== null;
     }
 
     /**
@@ -441,9 +437,13 @@ class CacheRequestService extends Component
      *
      * @since 4.3.0
      */
-    public function getIncludeByIndex(int|string|null $index): ?IncludeRecord
+    public function getIncludeByIndex(int|string|null $index, ?bool $cacheable = null): ?IncludeRecord
     {
-        if (empty($index)) {
+        if (!is_string($index) || !preg_match('/\A' . self::INCLUDE_INDEX_PATTERN . '\z/', $index)) {
+            return null;
+        }
+
+        if ($cacheable !== null && $this->isCachedIndex($index) !== $cacheable) {
             return null;
         }
 
@@ -460,24 +460,25 @@ class CacheRequestService extends Component
      */
     public function getRequestedCacheableSiteUri(): ?SiteUriModel
     {
-        if ($this->getIsCachedInclude()) {
-            $index = $this->getCachedIncludeIndexFromQueryString();
-            $include = $this->getIncludeByIndex($index);
+        $site = Craft::$app->getSites()->getCurrentSite();
+        $request = Craft::$app->getRequest();
+        $index = $this->getRequestedCachedIncludeIndex();
+        if ($index !== null) {
+            $include = $this->getIncludeByIndex($index, true);
 
-            if ($include === null) {
-                return null;
-            }
-
-            $uri = self::CACHED_INCLUDE_PREFIX . $index;
-            $fullUri = $uri . '?' . Blitz::$plugin->settings->cachedIncludePathParam . '=' . $uri;
-
-            return new SiteUriModel([
-                'siteId' => $include->siteId,
-                'uri' => $fullUri,
-            ]);
+            return $include !== null && (int)$include->siteId === $site->id
+                ? $this->getCachedIncludeSiteUri($include)
+                : null;
         }
 
-        $site = Craft::$app->getSites()->getCurrentSite();
+        // An invalid or conflicting include URL must not fall back to a page cache lookup.
+        if (
+            $this->getIsCachedInclude($request->getPathInfo()) ||
+            $this->getIsCachedInclude($this->getSiteRelativePath($request->getPathInfo(true)))
+        ) {
+            return null;
+        }
+
         $uri = Craft::$app->getRequest()->getFullUri();
 
         /**
@@ -591,6 +592,15 @@ class CacheRequestService extends Component
     }
 
     /**
+     * Associates an include render with its response for the cache write check.
+     */
+    public function registerIncludeResponse(Response $response, IncludeRecord $include): void
+    {
+        $this->renderedIncludes ??= new WeakMap();
+        $this->renderedIncludes[$response] = $include;
+    }
+
+    /**
      * Saves and prepares the response for a given site URI.
      *
      * The “served by” comment is intentionally excluded to prevent reverse proxy caches from storing it.
@@ -608,6 +618,17 @@ class CacheRequestService extends Component
         }
 
         if ($this->getIsCacheableResponse($response) === false) {
+            return;
+        }
+
+        $include = $this->renderedIncludes[$response] ?? null;
+
+        // Only the cached include controller can fill a fragment’s cache entry.
+        if ($this->getIsCachedInclude($siteUri->uri)) {
+            if ($include === null || !$this->isCachedIndex($include->index) || $this->getCachedIncludeSiteUri($include)->toArray() !== $siteUri->toArray()) {
+                return;
+            }
+        } elseif ($include !== null) {
             return;
         }
 
@@ -924,15 +945,132 @@ class CacheRequestService extends Component
     }
 
     /**
-     * Returns a cached include index from the query string. This is necessary since query params do not reliably come through with SSI requests.
+     * Returns whether an include index has the cached prefix.
      */
-    private function getCachedIncludeIndexFromQueryString(): ?string
+    private function isCachedIndex(string $index): bool
     {
-        $queryParam = Craft::$app->getRequest()->getQueryParam(Blitz::$plugin->settings->cachedIncludePathParam);
-        $startPos = strpos($queryParam, self::CACHED_INCLUDE_PREFIX);
-        $offset = $startPos + strlen(self::CACHED_INCLUDE_PREFIX);
+        return str_starts_with($index, self::CACHED_INDEX_PREFIX);
+    }
 
-        return $queryParam ? substr($queryParam, $offset) : null;
+    /**
+     * Returns an index only for a complete cached include path. SSI can pass
+     * the route in the query string when there is no path after the site URL.
+     */
+    private function getRequestedCachedIncludeIndex(): ?string
+    {
+        $request = Craft::$app->getRequest();
+        if (!$request instanceof Request) {
+            return null;
+        }
+
+        $path = $this->getSiteRelativePath($request->getPathInfo(true));
+        $pathParam = $request->getQueryParam(Blitz::$plugin->settings->cachedIncludePathParam);
+        if ($pathParam !== null && !is_string($pathParam)) {
+            return null;
+        }
+
+        if ($path !== '' && $pathParam !== null && $path !== $pathParam) {
+            return null;
+        }
+
+        return $this->getCachedIncludeIndexFromPath($pathParam ?? $path);
+    }
+
+    private function getCachedIncludeIndexFromPath(string $path): ?string
+    {
+        $pattern = '/\A' . self::CACHED_INCLUDE_PREFIX . '(' . self::INCLUDE_INDEX_PATTERN . ')\z/';
+
+        return preg_match($pattern, $path, $matches) ? $matches[1] : null;
+    }
+
+    /**
+     * Nginx and Apache can pass the parent’s REQUEST_URI to PHP for an SSI
+     * subrequest while QUERY_STRING carries the fragment’s arguments. Check that
+     * the fragment path came from the subrequest, and also check Apache’s
+     * internal redirect or SSI document metadata.
+     */
+    private function getSsiSubrequestPath(): ?string
+    {
+        $settings = Blitz::$plugin->settings;
+        $request = Craft::$app->getRequest();
+        $server = $_SERVER['SERVER_SOFTWARE'] ?? '';
+        $isApache = str_starts_with($server, 'Apache/');
+        if (!$settings->ssiEnabled || !$request instanceof Request || (!$isApache && !str_starts_with($server, 'nginx/'))) {
+            return null;
+        }
+
+        $param = $settings->cachedIncludePathParam;
+        $path = $request->getQueryParam($param);
+        if (!is_string($path) || $this->getCachedIncludeIndexFromPath($path) === null) {
+            return null;
+        }
+
+        // Generated SSI URLs send only the canonical path argument to the subrequest.
+        $originalUrl = $_SERVER['REQUEST_URI'] ?? '';
+        if ($originalUrl === '' || $request->getQueryString() !== http_build_query([$param => $path])) {
+            return null;
+        }
+
+        $originalQuery = parse_url($originalUrl, PHP_URL_QUERY) ?? '';
+        if (!is_string($originalQuery)) {
+            return null;
+        }
+
+        parse_str($originalQuery, $originalParams);
+        if (($originalParams[$param] ?? null) === $path) {
+            return null;
+        }
+
+        if ($isApache && !$this->getIsApacheSsiSubrequest($path, $originalQuery)) {
+            return null;
+        }
+
+        return $path;
+    }
+
+    private function getIsApacheSsiSubrequest(string $path, string $originalQuery): bool
+    {
+        if (isset($_SERVER['REDIRECT_URL'])) {
+            $baseUrl = Craft::$app->getSites()->getCurrentSite()->getBaseUrl();
+            $sitePath = rtrim(parse_url($baseUrl ?? '', PHP_URL_PATH) ?: '', '/');
+
+            return $_SERVER['REDIRECT_URL'] === $sitePath . '/' . $path;
+        }
+
+        // FallbackResource can preserve mod_include’s document variables without a redirect URL.
+        return !empty($_SERVER['DOCUMENT_URI']) && ($_SERVER['DOCUMENT_ARGS'] ?? null) === $originalQuery;
+    }
+
+    /**
+     * Removes the site’s path prefix from the web-root-relative request path.
+     */
+    private function getSiteRelativePath(string $path): string
+    {
+        $baseUrl = Craft::$app->getSites()->getCurrentSite()->getBaseUrl();
+        $sitePath = $this->normalizePath(parse_url($baseUrl ?? '', PHP_URL_PATH) ?: '');
+        $webPath = $this->normalizePath(Craft::$app->getRequest()->getBaseUrl());
+
+        if ($webPath !== '' && str_starts_with($sitePath . '/', $webPath . '/')) {
+            $sitePath = ltrim(substr($sitePath, strlen($webPath)), '/');
+        }
+
+        $path = $this->normalizePath($path);
+        if ($sitePath !== '' && str_starts_with($path . '/', $sitePath . '/')) {
+            $path = ltrim(substr($path, strlen($sitePath)), '/');
+        }
+
+        return $path;
+    }
+
+    private function getCachedIncludeSiteUri(IncludeRecord $include): SiteUriModel
+    {
+        $path = self::CACHED_INCLUDE_PREFIX . $include->index;
+        $pathParam = Blitz::$plugin->settings->cachedIncludePathParam;
+
+        return new SiteUriModel([
+            'siteId' => $include->siteId,
+            'uri' => $path . '?' . $pathParam . '=' . $path,
+        ]);
     }
 
     /**

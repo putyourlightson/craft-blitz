@@ -63,6 +63,7 @@ class LocalGenerator extends BaseCacheGenerator
             'root' => Craft::getAlias('@root'),
             'webroot' => Craft::getAlias('@webroot'),
             'pathParam' => Craft::$app->getConfig()->getGeneral()->pathParam,
+            'cachedIncludePathParam' => Blitz::$plugin->settings->cachedIncludePathParam,
         ];
 
         Pipeline::fromIterable($urls)

@@ -148,10 +148,14 @@ class BlitzVariable
 
         $siteId = Craft::$app->getSites()->getCurrentSite()->id;
 
-        [$includeId, $index] = Blitz::$plugin->generateCache->saveInclude($siteId, $template, $params);
-
-        $includeUri = $uriPrefix . $index;
         $isCachedInclude = $uriPrefix === CacheRequestService::CACHED_INCLUDE_PREFIX;
+        $include = Blitz::$plugin->generateCache->saveInclude($siteId, $template, $params, $isCachedInclude);
+        if ($include === null) {
+            return Template::raw('');
+        }
+
+        [$includeId, $index] = $include;
+        $includeUri = $uriPrefix . $index;
         $isIncludeRequest = $config->requestType === VariableConfigModel::INCLUDE_REQUEST_TYPE;
 
         if ($isIncludeRequest && Blitz::$plugin->cacheRequest->shouldInlineIncludes()) {

@@ -1,5 +1,14 @@
 # Release Notes for Blitz
 
+## 5.17.4 - 2026-12-31
+
+> [!NOTE]
+> Refresh the Blitz cache after updating. If your refresh mode expires the cache, clear it first.
+
+- Fixed a bug that could prevent server-side includes (SSI) from rendering on a cache miss.
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) information disclosure vulnerability. (GHSA-9f36-hrgm-2pqm)
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) cache poisoning vulnerability. (GHSA-68xh-wpq9-q9wr)
+
 ## 5.17.3 - 2026-12-30
 
 > [!NOTE]

@@ -9,7 +9,7 @@ use putyourlightson\blitz\records\CacheRecord;
 use putyourlightson\blitz\records\IncludeRecord;
 use putyourlightson\blitz\services\CacheRequestService;
 
-test('Local Generator creates and regenerates cached includes through a web request', function() {
+test('Local Generator creates and regenerates cached includes through a web request', function(bool $queryPathOnly) {
     $site = Craft::$app->getSites()->getPrimarySite();
     $template = '_blitz-local-generator-' . bin2hex(random_bytes(8));
     $templatePath = Craft::$app->getPath()->getSiteTemplatesPath() . '/' . $template . '.twig';
@@ -26,11 +26,14 @@ test('Local Generator creates and regenerates cached includes through a web requ
             'siteId' => $site->id,
             'uri' => $uri . '?' . Blitz::$plugin->settings->cachedIncludePathParam . '=' . $uri,
         ]);
+        $requestUri = $queryPathOnly
+            ? new SiteUriModel(['siteId' => $site->id, 'uri' => substr($siteUri->uri, strlen($uri))])
+            : $siteUri;
         $generator = new LocalGenerator();
 
         expect(Blitz::$plugin->cacheStorage->get($siteUri))->toBeNull();
 
-        $generator->generateUris([$siteUri], queue: false);
+        $generator->generateUris([$requestUri], queue: false);
 
         expect($generator->generated)->toBe(1)
             ->and(Blitz::$plugin->cacheStorage->get($siteUri))->toContain('Initial cached include')
@@ -40,7 +43,7 @@ test('Local Generator creates and regenerates cached includes through a web requ
         IncludeRecord::updateAll([
             'params' => Json::encode(['marker' => 'Regenerated cached include']),
         ], ['id' => $includeId]);
-        $generator->generateUris([$siteUri], queue: false);
+        $generator->generateUris([$requestUri], queue: false);
 
         expect($generator->generated)->toBe(2)
             ->and(Blitz::$plugin->cacheStorage->get($siteUri))
@@ -56,4 +59,7 @@ test('Local Generator creates and regenerates cached includes through a web requ
         }
         unlink($templatePath);
     }
-});
+})->with([
+    'AJAX, SSI or ESI URL' => false,
+    'SSI query path without a fragment path' => true,
+]);

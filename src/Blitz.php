@@ -119,7 +119,7 @@ class Blitz extends Plugin
     /**
      * @inheritdoc
      */
-    public string $schemaVersion = '5.17.0';
+    public string $schemaVersion = '5.17.4';
 
     /**
      * @inheritdoc
@@ -309,8 +309,9 @@ class Blitz extends Plugin
     {
         Event::on(UrlManager::class, UrlManager::EVENT_REGISTER_SITE_URL_RULES,
             function(RegisterUrlRulesEvent $event) {
-                $event->rules[CacheRequestService::CACHED_INCLUDE_PREFIX . '<index:(.+)?>'] = 'blitz/include/cached';
-                $event->rules[CacheRequestService::DYNAMIC_INCLUDE_PREFIX . '<index:(.+)?>'] = 'blitz/include/dynamic';
+                $index = '<index:' . CacheRequestService::INCLUDE_INDEX_PATTERN . '>';
+                $event->rules[CacheRequestService::CACHED_INCLUDE_PREFIX . $index] = 'blitz/include/cached';
+                $event->rules[CacheRequestService::DYNAMIC_INCLUDE_PREFIX . $index] = 'blitz/include/dynamic';
             }
         );
     }

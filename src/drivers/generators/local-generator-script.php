@@ -44,10 +44,11 @@ return function(Channel $channel): void {
         'QUERY_STRING' => $queryString,
     ]);
 
-    // Merge the path param onto the query string params
-    $_GET = array_merge($queryStringParams, [
-        $pathParam => trim(parse_url($url, PHP_URL_PATH), '/'),
-    ]);
+    // Keep an explicit routing parameter intact, including cached includes with a custom path param.
+    $_GET = $queryStringParams;
+    if (!isset($_GET[$config['cachedIncludePathParam']])) {
+        $_GET[$pathParam] ??= trim(parse_url($url, PHP_URL_PATH), '/');
+    }
 
     // We can’t assume the bootstrap file exists.
     // https://github.com/putyourlightson/craft-blitz/issues/404

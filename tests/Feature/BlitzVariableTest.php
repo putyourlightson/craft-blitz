@@ -61,6 +61,32 @@ test('AJAX cached includes fetch the cache URI with the configured path param', 
     }
 });
 
+test('SSI and ESI tags use the canonical cached include URL for a site in a subdirectory', function(string $mode, string $tagStart) {
+    $site = Craft::$app->getSites()->getCurrentSite();
+    $baseUrl = $site->getBaseUrl(false);
+    $settings = Blitz::$plugin->settings;
+    $original = [$settings->ssiEnabled, $settings->esiEnabled, $settings->cachedIncludePathParam];
+
+    try {
+        $site->setBaseUrl('https://example.test/subsite/');
+        $settings->ssiEnabled = $mode === 'ssi';
+        $settings->esiEnabled = $mode === 'esi';
+        $settings->cachedIncludePathParam = 'includePath';
+
+        [, $index] = Blitz::$plugin->generateCache->saveInclude($site->id, 'test', []);
+        $path = CacheRequestService::CACHED_INCLUDE_PREFIX . $index;
+        $markup = (string)(new BlitzVariable())->includeCached('test');
+
+        expect($markup)->toContain($tagStart, '/subsite/' . $path . '?includePath=' . $path);
+    } finally {
+        $site->setBaseUrl($baseUrl);
+        [$settings->ssiEnabled, $settings->esiEnabled, $settings->cachedIncludePathParam] = $original;
+    }
+})->with([
+    'SSI' => ['ssi', '<!--#include'],
+    'ESI' => ['esi', '<esi:include'],
+]);
+
 test('Cached include tag should inline includes when configured to', function() {
     Blitz::$plugin->cacheRequest->shouldInlineIncludes = true;
     $variable = new BlitzVariable();

@@ -198,7 +198,7 @@ class Install extends Migration
         if (!$this->db->tableExists(IncludeRecord::tableName())) {
             $this->createTable(IncludeRecord::tableName(), [
                 'id' => $this->primaryKey(),
-                'index' => $this->bigInteger()->notNull(),
+                'index' => $this->char(65)->notNull(),
                 'siteId' => $this->integer()->notNull(),
                 'template' => $this->string()->notNull(),
                 'params' => $this->text()->notNull(),
